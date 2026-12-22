@@ -15,6 +15,7 @@ struct SoundUnit
     Vec3 position;   // inside the unit sphere
     std::string name; // the recording it came from
     int generation = 0;    // 0: a recording. More: left by an agent when it died, which had sung a sound of the generation before
+    int uid = 0;           // its place in the family tree the app keeps, or 0
     int eater = 0;         // the number of the agent it was taken by, or 0
     bool fromRoom = false; // it holds something the microphone heard, however long ago: never to be written to disk by itself
 

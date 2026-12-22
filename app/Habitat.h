@@ -1,5 +1,6 @@
 #pragma once
 #include <JuceHeader.h>
+#include "Ancestry.h"
 #include "WorldEngine.h"
 #include "sound/Corpus.h"
 #include <mutex>
@@ -13,6 +14,7 @@ struct Habitat
     const Bank bank;
     swarmscape::WorldEngine engine;
     const juce::String description;
+    std::atomic<double> day { 0 };  // as last shown
     const juce::File source;     // where the sounds came from; none for the built-in ones
 
     // Sounds caught by the microphone. They live here, and only here: nothing from the room is written to disk.
@@ -23,6 +25,12 @@ struct Habitat
         return caught.back().unit.get();
     }
 
+    // The family tree of the sounds in this world.
+    int remember (Ancestor a, const std::vector<float>& samples) { const std::lock_guard<std::mutex> lock (caughtLock); return newest = ancestry.add (std::move (a), samples); }
+    void adopt (const Ancestor& a) { const std::lock_guard<std::mutex> lock (caughtLock); ancestry.adopt (a); }
+    Ancestry::Line lineOf (int uid) const { const std::lock_guard<std::mutex> lock (caughtLock); return ancestry.lineOf (uid); }
+    size_t numAncestors() const { const std::lock_guard<std::mutex> lock (caughtLock); return ancestry.size(); }
+
     // Lets go of the ones the world replaced long enough ago that no grain can still be playing them.
     // Call once for every new picture of the world, with the live sounds it shows.
     template <typename Live> void forget (const Live& live)
@@ -31,11 +39,19 @@ struct Habitat
         for (auto& c : caught)
             c.absent = std::find (live.begin(), live.end(), c.unit.get()) != live.end() || engine.waitingOffer() == c.unit.get() ? 0 : c.absent + 1;
         caught.erase (std::remove_if (caught.begin(), caught.end(), [] (const Caught& c) { return c.absent > 300; }), caught.end());
+        if (++pictures % 256 == 0)
+        {
+            std::vector<int> living { newest }; // the newest may not have reached `caught` yet
+            for (const auto& c : caught) living.push_back (c.unit->uid);
+            ancestry.keepOnly (living);
+        }
     }
 
 private:
     struct Caught { std::unique_ptr<swarmscape::SoundUnit> unit; int absent; };
-    std::mutex caughtLock;
+    mutable std::mutex caughtLock;
+    Ancestry ancestry;
+    int pictures = 0, newest = 0;
     std::vector<Caught> caught;
 };
 

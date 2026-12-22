@@ -116,7 +116,7 @@ public:
     // SoundUnit of it and offers that back. Null if there is nothing to collect.
     // The same way, an agent gets the mouthful it took of another's voice.
     static constexpr int memorySize = 1 << 16; // samples
-    struct Relic { std::vector<float> samples; int length = 0, id = 0, species = 0, generation = 1, eater = 0; float earHz = 0; bool fromRoom = false, you = false; Vec3 position; float sampleRate = 48000; };
+    struct Relic { std::vector<float> samples; int length = 0, id = 0, species = 0, generation = 1, eater = 0; float earHz = 0; bool fromRoom = false, you = false, eaterIsYou = false; int parent = 0; double day = 0; Vec3 position; float sampleRate = 48000; };
     const Relic* waitingRelic() const { return relicReady.load (std::memory_order_acquire) ? &relic : nullptr; }
     void relicTaken() { relicReady.store (false, std::memory_order_release); }
     float linkDepth (int agent) const { return voices[(size_t) agent].linkDepth; }
@@ -339,6 +339,11 @@ private:
         relic.eater = eater != nullptr ? eater->id : 0;
         relic.earHz = eater != nullptr ? Hearing::lowest * std::exp2 (eater->earBand() / Hearing::bandsPerOctave) : 0.0f;
         relic.you = a.you;
+        relic.eaterIsYou = eater != nullptr && eater->you;
+        relic.day = world.day();
+        // What it was mostly singing: a uid, or -(n + 1) for recording n. You are the beginning of a line yourself.
+        const int mostly = a.digestion > 0.5f ? a.meal : a.sound;
+        relic.parent = a.you ? 0 : mostly < SoundBank::maxUnits ? -(mostly + 1) : world.sounds[mostly].uid;
         relic.fromRoom = a.you || sung.fromRoom || (a.digestion > 0.0f && eaten.fromRoom);
         relic.position = a.position.limited (0.92f);
         relic.sampleRate = sampleRate;

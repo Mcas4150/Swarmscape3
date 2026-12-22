@@ -1,5 +1,6 @@
 #pragma once
 #include <JuceHeader.h>
+#include "Ancestry.h"
 #include "agents/World.h"
 
 // Readable JSON, in two kinds. A patch holds the knobs. A moment also holds the world exactly as it was, which folder of sounds it lives on, and
@@ -15,6 +16,7 @@ struct Preset
     bool hasWorld = true;
     swarmscape::WorldState world;
     std::map<int, swarmscape::SoundUnit> remains; // by place in the world
+    std::map<int, Ancestor> ancestry;             // the steps that led to them, without their sound
 
     juce::String toJson() const
     {
@@ -53,6 +55,7 @@ struct Preset
             o->setProperty ("place", id);
             o->setProperty ("name", juce::String (u.name));
             o->setProperty ("generation", u.generation);
+            o->setProperty ("uid", u.uid);
             o->setProperty ("pool", u.pool);
             o->setProperty ("hz", u.hz);
             o->setProperty ("position", juce::Array<juce::var> { u.position.x, u.position.y, u.position.z });
@@ -60,6 +63,14 @@ struct Preset
             left.add (juce::var (o));
         }
         w->setProperty ("remains", left);
+        juce::Array<juce::var> steps;
+        for (const auto& [uid, a] : ancestry)
+        {
+            juce::Array<juce::var> bands;
+            for (float b : a.bands) bands.add (juce::roundToInt (100 * b));
+            steps.add (juce::Array<juce::var> { uid, a.parent, a.species, a.singer, a.eater, a.day, a.hz, a.earHz, juce::var (bands) });
+        }
+        w->setProperty ("ancestry", steps);
         juce::Array<juce::var> ripe, agents;
         for (int i = 0; i < (int) world.ripe.size(); ++i) if (world.ripe[(size_t) i]) ripe.add (i);
         w->setProperty ("ripe", ripe);
@@ -144,6 +155,7 @@ struct Preset
                 if (u.samples.size() < 64 || u.samples.size() > 200000) continue;
                 u.name = o["name"].toString().toStdString();
                 u.generation = juce::jlimit (1, 100, (int) o.getProperty ("generation", 1));
+                u.uid = juce::jmax (0, (int) o.getProperty ("uid", 0));
                 u.pool = juce::jlimit (0, 2, (int) o.getProperty ("pool", 0));
                 u.hz = number (o, "hz", 440, 40, 20000);
                 std::array<float, 3> at {};
@@ -151,6 +163,24 @@ struct Preset
                 u.position = swarmscape::Vec3 { at[0], at[1], at[2] }.limited (0.92f);
                 u.makeHalves();
                 p.remains[place] = std::move (u);
+            }
+        if (const auto* steps = w["ancestry"].getArray())
+            for (const auto& o : *steps)
+            {
+                std::array<float, 8> f {};
+                read (o, f); // the numbers before the spectrum
+                Ancestor a;
+                a.uid = o[0];
+                a.parent = o[1];
+                a.species = juce::jlimit (0, 2, (int) f[2]);
+                a.singer = o[3];
+                a.eater = o[4];
+                a.day = o[5];
+                a.hz = f[6];
+                a.earHz = f[7];
+                if (const auto* bands = o[8].getArray())
+                    for (int b = 0; b < juce::jmin (bands->size(), (int) a.bands.size()); ++b) a.bands[(size_t) b] = juce::jlimit (0.0f, 1.0f, (float) (*bands)[b] / 100.0f);
+                if (a.uid > 0 && a.parent < a.uid) p.ancestry[a.uid] = a;
             }
         p.world.ticks = juce::jmax ((juce::int64) 0, (juce::int64) w.getProperty ("ticks", 0));
         p.world.rng.setState ((juce::uint32) (juce::int64) w.getProperty ("random", 1));

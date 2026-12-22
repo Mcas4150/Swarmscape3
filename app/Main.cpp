@@ -1,5 +1,6 @@
 #include "Gatherer.h"
 #include "Inspector.h"
+#include "Lineage.h"
 #include "Patches.h"
 #include "Preset.h"
 #include "Recorder.h"
@@ -77,9 +78,10 @@ public:
         addAndMakeVisible (nicheView);
         addChildComponent (agentView);
         addChildComponent (speciesView);
-        for (int i = 0; i < 3; ++i)
+        addChildComponent (lineageView);
+        for (int i = 0; i < 4; ++i)
         {
-            auto* t = tabs.add (new juce::TextButton (juce::StringArray { "Spectrum", "Agent", "Species" }[i]));
+            auto* t = tabs.add (new juce::TextButton (juce::StringArray { "Spectrum", "Agent", "Species", "Lineage" }[i]));
             t->setColour (juce::TextButton::buttonOnColourId, look::text);
             t->onClick = [this, i] { showTab (i); };
             addAndMakeVisible (t);
@@ -187,10 +189,11 @@ public:
     // ---- Looking closer ----
     void showTab (int tab)
     {
-        for (int i = 0; i < 3; ++i) tabs[i]->setToggleState (i == tab, juce::dontSendNotification);
+        for (int i = 0; i < 4; ++i) tabs[i]->setToggleState (i == tab, juce::dontSendNotification);
         nicheView.setVisible (tab == 0);
         agentView.setVisible (tab == 1);
         speciesView.setVisible (tab == 2);
+        lineageView.setVisible (tab == 3);
     }
 
     void choose (int agent)
@@ -198,7 +201,7 @@ public:
         solo = -1; // the next one starts among the others again
         agentView.choose (agent, view.picture);
         view.chosen = agent;
-        if (agent >= 0) showTab (1);
+        if (agent >= 0 && ! lineageView.isVisible()) showTab (1);
     }
 
     // ---- Microphone ----
@@ -286,7 +289,9 @@ public:
             {
                 bool used = id < SoundSet::maxEdible && p.world.ripe[(size_t) id];
                 for (const auto& a : p.world.agents) used |= a.alive && (a.sound == id || a.meal == id);
-                if (used) p.remains[id] = *u;
+                if (! used) continue;
+                p.remains[id] = *u;
+                for (const auto& step : view.picture.habitat->lineOf (u->uid)) { p.ancestry[step->uid] = *step; p.ancestry[step->uid].audio = nullptr; }
             }
         return p;
     }
@@ -303,6 +308,7 @@ public:
         applySwitches (p);
         if (p.soundCount == (int) habitat.bank->units.size())
         {
+            for (const auto& [uid, step] : p.ancestry) habitat.adopt (step);
             for (const auto& [id, unit] : p.remains) habitat.engine.getWorld().putBack (id, habitat.keep (unit));
             habitat.engine.getWorld().restore (p.world);
         }
@@ -545,13 +551,16 @@ public:
             for (size_t s = 0; s < 3; ++s) choir[s][(size_t) taped] = chorus[s] * change;
             if (++taped == (int) tape[0].size()) writeTape();
 
+            l *= gate;
+            r *= gate;
+            player.next (l, r, p.level, sampleRate);
             if (channels > 1)
             {
-                info.buffer->setSample (0, info.startSample + n, l * gate);
-                info.buffer->setSample (1, info.startSample + n, r * gate);
+                info.buffer->setSample (0, info.startSample + n, l);
+                info.buffer->setSample (1, info.startSample + n, r);
             }
             else if (channels == 1)
-                info.buffer->setSample (0, info.startSample + n, 0.5f * (l + r) * gate);
+                info.buffer->setSample (0, info.startSample + n, 0.5f * (l + r));
         }
         writeTape();
 
@@ -593,6 +602,8 @@ public:
         speciesView.add (view.picture);
         agentView.update (view.picture);
         view.chosen = agentView.getChosen();
+        lineageView.update (view.picture, view.chosen);
+        if (view.picture.habitat != nullptr && current != nullptr && view.picture.habitat == current.get()) current->day = view.picture.day;
         if (view.chosen < 0) solo = -1;
         glide();
 
@@ -609,7 +620,7 @@ public:
             record.setButtonText (juce::String (t / 60) + ":" + juce::String (t % 60).paddedLeft ('0', 2) + (recorder.hasDropped() ? " !" : ""));
         }
         view.repaint();
-        for (juce::Component* c : { (juce::Component*) &nicheView, (juce::Component*) &agentView, (juce::Component*) &speciesView }) if (c->isVisible()) c->repaint();
+        for (juce::Component* c : { (juce::Component*) &nicheView, (juce::Component*) &agentView, (juce::Component*) &speciesView, (juce::Component*) &lineageView }) if (c->isVisible()) c->repaint();
         history.repaint();
     }
 
@@ -734,10 +745,11 @@ public:
         sideArea = r.removeFromRight (juce::jmax (380, r.getWidth() * 3 / 10)).withTrimmedBottom (4);
         auto side = sideArea;
         auto tabRow = side.removeFromTop (36).reduced (8, 5);
-        for (auto* t : tabs) t->setBounds (tabRow.removeFromLeft (92).withTrimmedRight (6));
+        for (auto* t : tabs) t->setBounds (tabRow.removeFromLeft (91).withTrimmedRight (6));
         nicheView.setBounds (side);
         agentView.setBounds (side);
         speciesView.setBounds (side);
+        lineageView.setBounds (side);
         history.setBounds (r.removeFromBottom (54));
         view.open = free.withWidth (r.getWidth()).withHeight (r.getHeight());
     }
@@ -873,6 +885,8 @@ private:
     NicheView nicheView;
     AgentView agentView;
     SpeciesView speciesView;
+    Player player;
+    LineageView lineageView { player };
     juce::OwnedArray<juce::TextButton> tabs;
     History history;
     std::map<juce::String, Knob*> knobs; // by preset name
@@ -999,6 +1013,7 @@ private:
         for (const auto* u : c.liveSounds()) if (u != nullptr && u->generation == 0) { ++shown; hz = u->hz; }
         std::printf ("microphone: %s, caught %d, in the world %d, heard at %.0f Hz\n", c.gatherer.numCaught() == 3 && shown == 3 && std::abs (hz - 1200.0) < 60.0 ? "ok" : "FAIL", c.gatherer.numCaught(), shown, hz);
 
+        int who = 0;
         // Joining in: the same whistles are now somebody. They must be bitten, stay out of the output, and stay out of saved moments.
         c.setListening (false, false);
         c.joinIn (1, false);
@@ -1019,6 +1034,41 @@ private:
             there |= p.alive (p.world.you);
             if (i % 30 == 0) for (const auto* u : c.liveSounds()) if (u != nullptr && u->name == "a piece of you") { ++pieces; stored |= ! u->fromRoom; }
         }
+        // Lineage: a voice that has been passed on must lead back to a recording (or to you), survive being saved, and be heard with Sound off.
+        {
+            const auto& p = c.view.picture;
+            int deep = -1, ends = 0, lines = 0;
+            size_t longest = 0;
+            for (int i = 0; i < World::numAgents; ++i)
+                if (const auto* u = p.alive (i) ? p.unit (p.world.agents[(size_t) i].sound) : nullptr; u != nullptr && u->generation > 0 && ! p.world.agents[(size_t) i].you)
+                {
+                    const auto line = p.habitat->lineOf (u->uid);
+                    ++lines;
+                    ends += ! line.empty() && (line.back()->parent < 0 || line.back()->you || line.back()->caught);
+                    if (! line.empty() && line.back()->parent < 0 && line.size() > longest && p.world.agents[(size_t) i].digestion <= 0.5f) { longest = line.size(); deep = i; }
+                }
+            float heard = 0;
+            bool drawn = false;
+            if (deep >= 0)
+            {
+                c.choose (deep);
+                c.refresh();
+                drawn = c.lineageView.numRows() == (int) longest + 1 && c.lineageView.reachesARecording();
+                c.lineageView.playFrom ((int) longest, 0);
+                for (int i = 0; i < 30; ++i)
+                {
+                    buffer.clear();
+                    c.getNextAudioBlock (juce::AudioSourceChannelInfo (&buffer, 0, 1470));
+                    heard = juce::jmax (heard, buffer.getMagnitude (0, 1470));
+                }
+                c.refresh();
+            }
+            const auto saved2 = c.capture();
+            const auto back2 = Preset::fromJson (saved2.toJson());
+            std::printf ("lineage: %s, %d of %d lines lead to a beginning, the longest has %d steps, %d steps kept, heard at %.2f\n",
+                         deep >= 0 && ends == lines && drawn && heard > 0.01f && back2 && back2->ancestry.size() == saved2.ancestry.size() && ! saved2.ancestry.empty() ? "ok" : "FAIL", ends, lines, (int) longest, (int) p.habitat->numAncestors(), (double) heard);
+            who = deep >= 0 ? deep : 0;
+        }
         for (const auto& [id, u] : c.capture().remains) stored |= u.name == "a piece of you";
         std::printf ("you: %s, pieces of you seen in the world %d\n", there && pieces > 0 && ! stored ? "ok" : "FAIL", pieces);
         const bool aliveNow = c.view.picture.alive (c.view.picture.world.you);
@@ -1032,13 +1082,15 @@ private:
         c.refresh();
         std::printf ("patches: %s, %d\n", known && c.patchButton.getButtonText() == c.patches.all[1].name ? "ok" : "FAIL", (int) c.patches.all.size());
 
-        int who = 0;
+        const int lineOwner = who;
         for (int i = 0; i < World::numAgents; ++i) if (c.view.picture.alive (i) && c.view.picture.world.agents[(size_t) i].generation >= c.view.picture.world.agents[(size_t) who].generation) who = i;
-        for (int tab = 0; tab < 4; ++tab) // the last one: you
+        for (int tab = 0; tab < 5; ++tab) // the fourth: you, the last: lineage
         {
             if (tab == 1) c.choose (who);
             if (tab == 3 && aliveNow) c.choose (c.view.picture.world.you);
-            c.showTab (tab == 3 ? 1 : tab);
+            if (tab == 4) c.choose (lineOwner);
+            c.showTab (tab == 3 ? 1 : tab == 4 ? 3 : tab);
+            c.refresh();
             const auto picture = file.getSiblingFile (file.getFileNameWithoutExtension() + juce::String (tab) + ".png");
             picture.deleteFile();
             juce::FileOutputStream out (picture);

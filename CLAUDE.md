@@ -22,7 +22,7 @@ Swarmscape.app/Contents/MacOS/Swarmscape --snapshot /tmp/shot.png [folder of sou
 ```
 
 - A single test needs no CMake: `clang++ -std=c++17 -O3 -Wall -Wextra tests/life_test.cpp -o /tmp/life && /tmp/life`.
-- `--snapshot` opens no audio device. It writes `shot0..3.png` (the three tabs, and you), and checks patches, moments, recording, the microphone and joining in.
+- `--snapshot` opens no audio device. It writes `shot0..4.png` (three tabs, you, and Lineage), and checks lineage, patches, moments, recording, the microphone and joining in.
   Look at the pictures after any change to the interface.
 - **Known failure:** `grain` allows 60% of a core, and its two deliberate worst cases (everything at maximum at 400x) go over: 61-73% with 96
   agents and 93-104% with 144, depending on what else the Mac is doing. Normal use is about 9%. Don't raise the limit to hide it.
@@ -31,6 +31,7 @@ Swarmscape.app/Contents/MacOS/Swarmscape --snapshot /tmp/shot.png [folder of sou
 
 - **Never build over a running app bundle**: macOS may kill the running copy. Build in a scratch folder, then copy.
 - `core/` has **no JUCE** and allocates nothing while running (it should run on an ESP32-S3 later). The app hands it finished `SoundUnit`s.
+- Every sound the app makes gets a `uid` from `Habitat::remember`; the engine reports the parent in `Relic::parent`. A sound without one breaks the Lineage tab.
 - `World::live` is for agents, `World::play` for the person who joined (`Agent::you`). You are never saved, never breed, and don't count when deciding whether a
   species is extinct.
 - Audio thread: no locks, files, allocation or printing. Threads talk through `Latest<Picture>`, `offer()` and `waitingRelic()` only.

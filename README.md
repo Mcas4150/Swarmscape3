@@ -21,7 +21,8 @@ one is ready, and the folder is loaded again next time. Your files are only read
 ## Using it
 
 - **Sound** starts it. **Listen** opens the microphone (use headphones). **Record** writes a WAV to `~/Music/Swarmscape`.
-- Click an agent to see what it is doing and why, its song and its genes, and to hear it alone. The Species tab shows evolution.
+- Click an agent to see what it is doing and why, its song and its genes, and to hear it alone. The Species tab shows evolution, and
+  Lineage follows its voice back, bite by bite, to a recording, playing every step.
 - **Join** makes you one of them: your voice or instrument can be hunted, bitten and sung back. Drag yourself around, and use headphones.
 - **Patches** set the knobs of the living world, at once or gliding. **Moments** bring back a whole world. Both are in the patch menu; Save makes either.
 

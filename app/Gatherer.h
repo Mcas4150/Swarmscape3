@@ -67,8 +67,17 @@ public:
             unit.generation = relic->generation;
             unit.fromRoom = relic->fromRoom;
             const auto where = relic->position;
+            Ancestor step;
+            step.parent = relic->parent;
+            step.species = relic->species;
+            step.singer = relic->id;
+            step.eater = relic->eater;
+            step.you = relic->you;
+            step.eaterIsYou = relic->eaterIsYou;
+            step.day = relic->day;
+            step.earHz = relic->earHz;
             habitat->engine.relicTaken();
-            bring (std::move (unit), &where);
+            bring (std::move (unit), &where, step);
         }
     }
 
@@ -102,16 +111,22 @@ private:
         unit.samples = resampled (call.data(), (int) call.size(), earsRate);
         unit.name = "caught live";
         unit.fromRoom = true;
-        if (bring (std::move (unit), nullptr)) ++caught;
+        Ancestor step;
+        step.caught = true;
+        step.day = habitat->day;
+        if (bring (std::move (unit), nullptr, step)) ++caught;
     }
 
     // Finds the sound's family, puts it where it belongs, or where it was left, and hands it to the world.
-    bool bring (swarmscape::SoundUnit unit, const swarmscape::Vec3* where)
+    bool bring (swarmscape::SoundUnit unit, const swarmscape::Vec3* where, Ancestor step)
     {
         swarmscape::tidy (unit.samples);
         map->place (unit);
         if (where != nullptr) unit.position = *where;
         unit.makeHalves();
+        step.fromRoom = unit.fromRoom;
+        step.hz = unit.hz;
+        unit.uid = habitat->remember (std::move (step), unit.samples);
         const auto* kept = habitat->keep (std::move (unit));
         // The world picks an offer up at its next tick. If it is standing still, this sound is lost and forgotten.
         for (int tries = 0; tries < 20; ++tries)

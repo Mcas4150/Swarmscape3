@@ -5,7 +5,8 @@
 8. [The voice, sample by sample](#8-the-voice-sample-by-sample) · 9. [Hearing and niches](#9-hearing-and-niches) · 10. [The dead](#10-the-dead) ·
 11. [Weather](#11-weather) · 12. [The microphone](#12-the-microphone) · 13. [Every knob](#13-every-knob) · 14. [The window](#14-the-window) ·
 15. [Patches, moments, files](#15-patches-moments-files) · 16. [Threads](#16-threads) · 17. [Tests](#17-tests) · 18. [Limits](#18-known-limits) · 19. [Ideas](#19-ideas-not-built) ·
-20. [The ground remembers](#20-the-ground-remembers) · 21. [You as a creature](#21-you-as-a-creature)
+20. [The ground remembers](#20-the-ground-remembers) · 21. [You as a creature](#21-you-as-a-creature) ·
+22. [Lineage](#22-lineage)
 
 ## 1. In one minute
 
@@ -208,6 +209,7 @@ Double-click a knob to put it back.
 - **Spectrum.** Each species' sound in its colour, with the agents beside it at the pitch where they sing.
 - **Agent.** Click an agent. What it is doing and why; its song beside its nearest kin's; what it sings, digests and was born with; where it eats and where it
   is being eaten; body, modulator, family line; all genes against the species' average. **Solo** lets you hear it alone; the world goes on as before.
+- **Lineage.** The chosen agent's voice traced back to its recording (section 22).
 - **Species.** Numbers, generation, how alike the songs are, and every gene's average since the world began.
 - **The river** below shows the populations over time.
 
@@ -259,7 +261,8 @@ All are readable JSON, except the audio inside.
 
 ## 19. Ideas, not built
 
-Species that digest in their own ways (smear, fold, shatter); tracing a voice back to its recording; MIDI and knob automation; quad or VBAP; ESP32-S3 speakers that each carry a part of the world; the May-Leonard equations as climate (parked).
+Digestion that transforms (stretch, fold, shatter), as inherited genes rather than fixed per species, because each species is tied to a range
+and would otherwise always process it the same way; MIDI and knob automation; quad or VBAP; ESP32-S3 speakers that each carry a part of the world; the May-Leonard equations as climate (parked).
 
 ## 20. The ground remembers
 
@@ -297,3 +300,19 @@ Listen is separate: it turns the room's sounds into food, Join turns you into so
 
 Pieces of you are marked like everything from the microphone: they are never saved in a moment, though a recording you make contains them as they are sung.
 In fast worlds you live and starve fast too; 1x to 4x is playable.
+
+## 22. Lineage
+
+`app/Ancestry.h`, `app/Lineage.h`, `app/Player.h`
+
+Every piece bitten out of a voice, and every sound left by the dead, remembers what its singer was singing at that moment. Following those links back always
+ends at a beginning: a recording, a microphone catch, or you.
+
+The **Lineage** tab shows the line of the agent you clicked, newest first: who bit it out of whom, on which day, in which band, with the spectrum of each
+step (90 Hz to 16 kHz). Click a step to hear it. **Play the line** starts at the recording and plays every step up to now, with the world turned down; it
+works with Sound off, and recordings don't contain it.
+
+- An agent digesting something sings two sounds. The line follows the one it sings most, here and at every bite before.
+- You hear the pieces themselves, as they were bitten: before the next singer's octave shift, body and grains. The next step contains those.
+- Only steps that lead to a sound still in the world are kept. If their audio passes 150 MB, the oldest is dropped and its row turns grey; its story stays.
+- A moment stores the steps, but not their audio, to stay small. Pieces of you, and of the room, are not in moments at all.
