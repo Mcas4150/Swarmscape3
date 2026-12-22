@@ -5,7 +5,7 @@
 
 // What a sound is like, as numbers, and how to lay a set of sounds out so that similar ones are neighbours.
 // Used when sounds are loaded or caught, never on the audio thread, so it may allocate.
-namespace auspex::timbre
+namespace swarmscape::timbre
 {
 static constexpr int frame = 1024, hop = 256, numMels = 26, numCoefficients = 12;
 static constexpr float framesPerSecond = SoundBank::sampleRate / (float) hop;

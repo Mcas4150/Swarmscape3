@@ -2,7 +2,7 @@
 #include "Common.h"
 #include "Engine.h"
 
-using auspex::MayLeonard;
+using swarmscape::MayLeonard;
 
 // One point of what the display draws, sent from the audio thread.
 struct Frame { MayLeonard::Vec voice, climate; };
@@ -281,9 +281,9 @@ private:
         for (auto* k : knobs) k->setBounds (r.removeFromLeft (w).reduced (3, 0));
     }
 
-    auspex::Params readParams() const
+    swarmscape::Params readParams() const
     {
-        auspex::Params p;
+        swarmscape::Params p;
         p.voice = { voiceHz, voiceCompetition, voiceCycle, voiceFloor };
         p.climate = { climateHz, climateCompetition, climateCycle, climateFloor };
         p.climateToGrowth = climateToGrowth;
@@ -311,7 +311,7 @@ private:
     std::atomic<float> climateToGrowth, climateToPitch, voiceToClimate, measuredHz { 0.0f };
     std::atomic<bool> kickRequested { false }, soundOn { false };
 
-    auspex::Engine engine;
+    swarmscape::Engine engine;
     double sampleRate = 48000.0;
     float gate = 0.0f;
     int voiceCount = 0, climateCount = 0;

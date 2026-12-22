@@ -10,7 +10,7 @@
 // It is integrated as u = ln(x), so a population can never go negative:   du_i/dt = growth_i - x_i - a * x_(i+1) - b * x_(i+2)
 //
 // No JUCE, no allocation, float only: the same file is meant to run on the desktop and on an ESP32-S3.
-namespace auspex
+namespace swarmscape
 {
 class MayLeonard
 {

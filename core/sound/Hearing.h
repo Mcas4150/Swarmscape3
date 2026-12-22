@@ -3,7 +3,7 @@
 
 // The ear of the ecosystem: how much sound there is in each half octave right now.
 // On the desktop it hears the mix of all agents; on a speaker node it would hear the microphone.
-namespace auspex
+namespace swarmscape
 {
 class Hearing
 {

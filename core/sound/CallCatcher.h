@@ -4,7 +4,7 @@
 
 // Listens to a microphone and cuts out the calls: anything that rises clearly above the background, up to its next silence.
 // Light enough for a speaker node. It allocates, so run it beside the audio thread, not on it.
-namespace auspex
+namespace swarmscape
 {
 class CallCatcher
 {

@@ -5,6 +5,10 @@ namespace look
 {
 const juce::Colour background { 0xff0a0f0e }, panel { 0xff111816 }, raised { 0xff1b2522 }, line { 0xff2b3834 }, text { 0xffe6e4d8 }, dim { 0xff8b978f };
 const std::array<juce::Colour, 3> species { juce::Colour (0xffe3a24f), juce::Colour (0xff62b592), juce::Colour (0xffb58ad8) };
+
+// The species are called after their colours, and every agent has a number of its own.
+inline juce::String name (int kind) { return juce::StringArray { "Ochre", "Moss", "Heather" }[kind]; }
+inline juce::String name (int kind, int id) { return name (kind) + " " + juce::String (id); }
 }
 
 class Knob : public juce::Component
@@ -52,6 +56,12 @@ public:
         slider.setColour (juce::Slider::rotarySliderFillColourId, c);
         label.setFont (juce::Font (juce::FontOptions ("Avenir Next", "Medium", 13.0f)));
     }
+
+    double getStart() const { return slider.getDoubleClickReturnValue(); }
+    double getProportion() { return slider.valueToProportionOfLength (slider.getValue()); } // 0..1 along its arc
+    double proportionOf (double value) { return slider.valueToProportionOfLength (juce::jlimit (slider.getMinimum(), slider.getMaximum(), value)); }
+    void setProportion (double p) { setValue (slider.proportionOfLengthToValue (juce::jlimit (0.0, 1.0, p))); }
+    bool isHeld() const { return slider.isMouseButtonDown (true); }
 
     double getValue() const { return slider.getValue(); }
     void setValue (double v) { slider.setValue (v, juce::sendNotificationSync); }

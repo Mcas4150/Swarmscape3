@@ -2,10 +2,10 @@
 #include "Common.h"
 
 // The app's own look: thin lines, one typeface, colour only where it means something.
-class AuspexLook : public juce::LookAndFeel_V4
+class SwarmLook : public juce::LookAndFeel_V4
 {
 public:
-    AuspexLook()
+    SwarmLook()
     {
         setDefaultSansSerifTypefaceName ("Avenir Next");
         setColour (juce::ResizableWindow::backgroundColourId, look::background);

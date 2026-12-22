@@ -1,0 +1,257 @@
+# How Swarmscape works
+
+1. [In one minute](#1-in-one-minute) · 2. [Time](#2-time) · 3. [Sounds and the map](#3-sounds-and-the-map) · 4. [An agent](#4-an-agent) ·
+5. [Feeding on voices](#5-feeding-on-voices) · 6. [Moving, breeding, dying](#6-moving-breeding-dying) · 7. [Songs](#7-songs) ·
+8. [The voice, sample by sample](#8-the-voice-sample-by-sample) · 9. [Hearing and niches](#9-hearing-and-niches) · 10. [The dead](#10-the-dead) ·
+11. [Weather](#11-weather) · 12. [The microphone](#12-the-microphone) · 13. [Every knob](#13-every-knob) · 14. [The window](#14-the-window) ·
+15. [Patches, moments, files](#15-patches-moments-files) · 16. [Threads](#16-threads) · 17. [Tests](#17-tests) · 18. [Limits](#18-known-limits) · 19. [Ideas](#19-ideas-not-built)
+
+## 1. In one minute
+
+Three species share a round world: **Ochre** (low), **Moss** (middle) and **Heather** (high). Ochre feeds on Moss, Moss on Heather, Heather on Ochre.
+
+```
+recordings ──seed──> voices ──bitten by the next species──> digested ──sung on──> bitten again ──> ...
+                       ^                                                              |
+                       └──────────────── children inherit what was digested <─────────┘
+```
+
+They do not eat symbols of sound but sound: an agent has an **ear**, a band it feeds in, and lives on the energy its prey sings there. It also takes
+a piece of that audio, filtered by its ear, and starts to sing it. Its own species' hunters then bite that. The prey tries to sing where it isn't
+being eaten. So the spectrum is the territory, and it evolves without anyone steering it.
+
+Everything heard is agents, plus the room they sing in. Everything an agent does comes from its genes, its neighbours, the season and the weather.
+
+## 2. Time
+
+- The world ticks every **0.01 world seconds**. One world second is a "day"; a year is 360 days.
+- *World speed* is world seconds per real second, 0.1 to 400. The audio clock drives it, and a call is placed at its exact fraction of a sample, so
+  the world has no block size. Above about 50x calls come so fast that they are tones, and at 400x a year lasts 0.9 s.
+- To save work, an agent looks around every 4 ticks (8 above 100x) and looks for food every 16. Moving, eating and singing happen every tick.
+
+## 3. Sounds and the map
+
+`core/sound/Corpus.h`, `Timbre.h`, `SoundBank.h`
+
+A folder of recordings (up to 10 minutes each, 30 in all, mixed to mono at 48 kHz) is cut at silences and sudden changes into up to 256 calls. No
+recording supplies more than about a quarter, unless there are few. Each call is described by MFCCs, noisiness, spectral width, roughness, height and
+movement. A small UMAP lays them out in a sphere (left to right roughly tone to noise, bottom to top dark to bright), and
+clustering splits them into three **families**. The lowest family belongs to Ochre, then Moss, then Heather. A species' **niche** is its family's
+typical frequency.
+
+A sound from another family is moved into the singer's range by whole octaves. Each sound also exists in band-limited lower octaves
+(`SoundUnit::halves`), so fast playback doesn't alias.
+
+Places in the world's list of sounds (`SoundSet`):
+
+| Places | What |
+|---|---|
+| 0–255 | recordings, or the built-in synthetic sounds |
+| 256–279 | caught by the microphone (24) |
+| 280–319 | left by the dead (40) |
+| 320–639 | pieces bitten out of voices (320); each belongs to its eater and is not on the map |
+
+When a group is full, the oldest sound nobody is singing or digesting makes room.
+
+## 4. An agent
+
+`core/agents/World.h`
+
+Up to 48 per species. State: position, velocity, health (100 is full, up to 130), age and lifespan (90–240 days), a song, a **sound** it sings, a
+**meal** it is digesting and how far, its **tune** (octaves it has moved to be heard), and a family record: number, parent, generation, children, meals, kills.
+
+**25 genes**, each 0 to 1. A child's are its parent's ± 0.1.
+
+| Gene | Effect |
+|---|---|
+| Speed | top speed; costs hunger |
+| Cohesion, Separation, Alignment | flocking |
+| Hunting, Fleeing, Foraging | strength of those urges |
+| Pitch | place in the species' range |
+| Calling | how often it sings |
+| Grain size, Grain rate | relative to the knobs, half to double |
+| Listens to | nearest, kin, prey or predator, when *listening to* is "By genes" |
+| Feels pitch, position, onsets, level | depth of each modulation, as far as *Genes* is up |
+| Likes: noise, height, depth; Pickiness | taste: a favourite place on the map, and how much it matters |
+| Body size, shape, ring | three resonances (section 8) |
+| **Ear** | the band it feeds in, 90 Hz to 16 kHz |
+| **Ear width** | narrow: more from what fits. Wide: more voices fit |
+
+The first agents of a line have random genes, except that the ear starts near where the prey's family sings.
+
+## 5. Feeding on voices
+
+This is the heart of the piece. All of it scales with *Diet* (1 in the app). Constants are in `World::live`.
+
+1. **Finding.** Of the prey within sight or hearing, one that suits the ear counts as nearer.
+2. **Fit.** `exp(-((ear band - prey's band) / (1.2 + 3 x width))^2) x (1.25 - 0.5 x width)`.
+3. **Feeding.** Within 0.6 of the sight range, strength = how loudly the prey is singing now x fit x closeness. A silent prey feeds nobody. Health
+   flows at up to 40 a day; the eater gains 2.5 times what the prey loses.
+4. **The bite is heard.** The eaten band is cut out of the prey's voice while it is being fed on, and closes again over about 1.5 days.
+5. **The prey dodges.** It moves its pitch away from the eater's ear, which children inherit as part of `tune`.
+6. **The mouthful.** For every 4 units of health taken (or on a kill), the last 0.7 s of the prey's actual output is copied, filtered with the eater's
+   ear (80% the band, 20% the whole, so it stays recognisable), levelled, placed on the timbre map, and given to the eater as a meal.
+7. **Digestion.** Each mouthful replaces *Digestion* (35%) of the voice; meanwhile grains come from both sounds in proportion. When another meal
+   arrives first, the half-digested one is kept with that probability.
+8. **Passing on.** Children inherit the digested sound. Each sound counts how often it has been passed on (`generation`), which the inspector shows.
+
+Only one mouthful at a time can be copied, at most one every 40 ms, so in fast worlds many are not. The energy is transferred regardless.
+
+**Where energy enters.** Light: every agent below 90 health gains up to 0.5 a day x *Food* x season, shared between the members of its species. It keeps
+them alive but not above 100, which breeding needs. Recordings that were ripe when the world began are eaten once and don't grow back at Diet 1.
+
+**What to expect** (four test worlds, 500 days each): about 15 alive per species with room for 32, one species missing 3% of the time, 78% of agents
+singing something bitten out of another, voices up to 7 bites deep, and ears fitting their prey 2.4 times better than by chance.
+
+**Diet 0** is the older ecology: ripe recordings grow back by season, are eaten by touch, and prey is killed by touch. Values between mix the two.
+
+## 6. Moving, breeding, dying
+
+Each urge asks for a direction; genes, knobs and hunger weigh them: flock (cohesion, alignment, separation), hunt, search where prey was last
+noticed (2.5 days), flee, forage, wander. Wind pushes on top.
+
+- **Breeding**: over 10 days old and over 100 health, a chance of 0.25 a day, less if it isn't heard clearly (*Find a gap*) and, with *Hunt by ear*, if its
+  kin haven't heard it. The child takes half the parent's health. A few children (2% at Diet 1, 20% at 0) draw a fresh recording.
+- **Dying**: starved, hunted, or old. **Species return**: a species that is gone comes back after 30 days with a few newcomers.
+- **Hunt by ear**: at 0 prey is seen. Turned up, callers are found from up to three times as far, the silent from less.
+- Sight shrinks as *Agents* rises, so a fuller world is not a more deadly one.
+
+## 7. Songs
+
+A song is 2–6 notes; each has a gap, pitch, bend, length and loudness, over a beat of its own. *Song* fades from single calls to whole phrases.
+Neighbours of a kind pull their calls together (*Sync*). After singing, an agent may move one note halfway to its nearest kin's, with small
+mistakes, so groups drift into **dialects**. Children inherit the song.
+
+## 8. The voice, sample by sample
+
+`core/WorldEngine.h`, `core/sound/GrainVoice.h`, `Body.h`, `Place.h`
+
+`grains → level modulation → body → bite → memory → air → gain and pan → mix; far agents also → the place`
+
+- **Grains.** Onset, length, window and reading position are fractional; reading is interpolated. Weak agents have longer, wandering grains; age moves
+  the reading point through the sound. Overlap is shared: about 100 grains in all.
+- **Modulation.** Each sample, an agent hears the previous sample of one other agent, which bends its pitch, position, grain rate and loudness, as strongly as
+  that agent is close. Everyone uses the same previous sample, so the order doesn't matter.
+- **Body.** Three resonances. The lowest is `0.8 x niche x 2^(1.6 (0.5 - size))`; the others are 1.5–3.2 and 2.7–5.3 times that, by shape.
+- **Memory.** The last 1.4 s of every agent, for mouthfuls and remains (about 37 MB in all).
+- **Air and place.** Far agents (depth on the map, or fog) lose treble and send more into one shared reverb.
+- **Loudness** is evened out by pitch, by the number of agents and by world speed; `tanh` at the very end.
+
+## 9. Hearing and niches
+
+`core/sound/Hearing.h`
+
+Sixteen half-octave bands from 90 Hz listen to the whole mix, reverb included. While silent, an agent measures how crowded its own band is.
+*Find a gap* moves its pitch to the quieter side, up to 1.5 octaves. *Give way* holds a call back up to 0.8 days while the band is busy.
+**Clarity** (how free its band has been) decides how many young it has. With feeding on top, an agent wants a band that is free of rivals *and* of ears.
+
+## 10. The dead
+
+With the chance set by *Remains*, an agent that dies leaves the last 1.4 s of its song where it fell: a small star, and food for anyone.
+Uneaten, it goes after 120 days. Remains are sounds like any other, so they are sung again, and bitten again.
+
+## 11. Weather
+
+`core/agents/Weather.h`. Up to four fronts drift across; each comes up and dies down. The weather makes no sound itself.
+
+| | Effect on those inside | Likely in |
+|---|---|---|
+| Wind | pushes them, scatters grains and pitch | autumn |
+| Rain | fills a band about two octaves wide: they sing above or below it | spring |
+| Cold | slower movement, calls and songs; voices up to 0.4 octaves lower | winter |
+| Fog | sight and hearing halved; they sound further away | autumn |
+
+*Weather* is how strongly it is felt, *Change* how often fronts come and how fast they move.
+
+## 12. The microphone
+
+**Listen** opens the input. Calls that rise 12 dB above the room are cut out, placed beside similar sounds, and become food (shown with a ring). Use
+headphones, or the world also hears itself. Sounds from the room stay in memory: neither they nor anything bitten out of a voice made of them is saved in
+a moment (`fromRoom`). A **recording** you make does contain them, as agents sing them.
+
+## 13. Every knob
+
+| Knob | What it does |
+|---|---|
+| World speed | world seconds per second, 0.1–400 |
+| Agents | most agents alive, 12–144 |
+| Food | light, and how fast recordings grow back (Diet below 1) |
+| Hunger | how fast health drains |
+| Predation | how hard they hunt, and how fast they feed |
+| Flocking | cohesion, alignment and separation together |
+| Sync | how strongly kin pull their calls together |
+| Digestion | how much of a voice one meal replaces |
+| Taste | how much picky agents gain by eating what they like on the map |
+| Hunt by ear | from seeing prey to hearing it |
+| Diet | from eating recordings (0) to living on each other's voices (1) |
+| Remains | how often the dead leave their sound |
+| Find a gap, Give way | section 9 |
+| Space, Decay | how much of the place is heard; how long it rings |
+| Size, Rate, Irregular, Shape | grains: ms, per second, steady to random, percussive to reversed |
+| Level | output only |
+| Song, Body | phrases; resonances |
+| listening to; > Pitch, > Position, > Onsets, > Level | who modulates whom, and how deeply |
+| Genes | from everyone feeling the modulation alike to each as its genes say |
+| Weather, Change | section 11 |
+
+Double-click a knob to put it back.
+
+## 14. The window
+
+- **The world.** Soft glows are families of sounds, dots the recordings (bright when they can be eaten). An agent's outline is its species, its middle the family of
+  its voice, blending as it digests. Rings are calls; thin white lines show who modulates whom; **a line with dots running along it is one agent
+  feeding on another's voice**, in the eater's colour. Coloured patches with a name are weather.
+- **Spectrum.** Each species' sound in its colour, with the agents beside it at the pitch where they sing.
+- **Agent.** Click an agent. What it is doing and why; its song beside its nearest kin's; what it sings, digests and was born with; where it eats and where it
+  is being eaten; body, modulator, family line; all genes against the species' average. **Solo** lets you hear it alone; the world goes on as before.
+- **Species.** Numbers, generation, how alike the songs are, and every gene's average since the world began.
+- **The river** below shows the populations over time.
+
+## 15. Patches, moments, files
+
+- A **patch** is the knobs, without Level. It loads into the living world and can glide there over 0, 2, 8 or 30 s; a knob you hold leaves the
+  glide. `*` means changed. Nine starters are built in. They were chosen by reasoning, not by ear. Yours are in `~/Music/Swarmscape/Patches/*.swarmpatch`.
+- A **moment** is the knobs and the exact world: agents, genes, songs, weather, random state, the folder of sounds, and the audio of remains and mouthfuls in use.
+  `~/Music/Swarmscape/*.swarmscape`, usually a few MB. If the folder of sounds has changed, you get the knobs and a new world. Old
+  `.auspex` moments open too; knobs they don't know are set so that they sound as they did.
+- **Record** writes a 24-bit WAV to `~/Music/Swarmscape`, with a moment of when it began.
+
+All are readable JSON, except the audio inside.
+
+## 16. Threads
+
+| Thread | Does | Talks through |
+|---|---|---|
+| Audio | world and voices; allocates nothing | `Latest<Picture>` out; atomics and `arriving` in |
+| Message | window, knobs, files chosen | |
+| Loader | folder to `Habitat` (sounds + engine), then a crossfade | `arriving` |
+| Gatherer | microphone calls, mouthfuls, remains: resample, filter, level, place | `waitingRelic()` out of the engine, `offer()` into it |
+| Recorder | writes the WAV | JUCE's threaded writer |
+
+`Habitat` owns gathered sounds and frees one only 300 pictures after the world stopped using it, so no grain can still be reading it.
+
+## 17. Tests
+
+| Test | Checks |
+|---|---|
+| core | the parked equations |
+| world | balance, inheritance, seasons, replay (Diet 0) |
+| grain | sub-sample accuracy, limits, CPU |
+| corpus | cutting, families, placing |
+| niche | finding gaps, giving way, modulation, saved moments |
+| voice | clean pitch, songs, bodies, the place |
+| life | weather, remains, **feeding on voices**, solo, family records, replay |
+
+`Swarmscape --snapshot file.png [folder]` checks the app itself: patches, moments, recording, the microphone path, and a picture of each tab.
+
+## 18. Known limits
+
+- Everything at maximum at 400x needs 61-73% of one M1 Pro core with 96 agents and 93-104% with 144, over the test's 60% limit.
+- A mouthful reaches its eater a few milliseconds of real time later. In very fast worlds that is several days, and only some are copied.
+- A saved world continues exactly only in the engine; in the app, when mouthfuls arrive depends on the computer.
+- After many bites a voice becomes narrow and resonant. That is the point, but *Digestion* or *Diet* turned down brings back detail.
+- Stereo only. Nobody has tuned the starter patches by ear yet.
+
+## 19. Ideas, not built
+
+Memory in the ground; you as a creature; quad or VBAP; ESP32-S3 speakers that each carry a part of the world; the May-Leonard equations as climate (parked).

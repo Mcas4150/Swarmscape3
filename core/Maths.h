@@ -4,7 +4,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace auspex
+namespace swarmscape
 {
 struct Vec3
 {

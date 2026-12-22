@@ -4,7 +4,7 @@
 #include "../core/sound/Corpus.h"
 #include <chrono>
 #include <cstdio>
-using namespace auspex;
+using namespace swarmscape;
 static int failures = 0;
 static void check (bool ok, const char* name, double value = 0)
 {

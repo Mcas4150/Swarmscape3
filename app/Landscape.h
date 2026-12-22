@@ -9,7 +9,7 @@ class Landscape
 public:
     bool needs (const void* habitat, juce::Rectangle<int> area) const { return habitat != madeFor || area != madeAt; }
 
-    void make (const void* habitat, juce::Rectangle<int> area, const auspex::SoundBank& bank, juce::Point<float> middle, float scale)
+    void make (const void* habitat, juce::Rectangle<int> area, const swarmscape::SoundBank& bank, juce::Point<float> middle, float scale)
     {
         madeFor = habitat;
         madeAt = area;

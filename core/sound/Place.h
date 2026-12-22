@@ -2,7 +2,7 @@
 #include "../Maths.h"
 
 // The place the world sounds in: eight delay lines that feed each other, losing a little more of the top on every round. No allocation.
-namespace auspex
+namespace swarmscape
 {
 class Place
 {

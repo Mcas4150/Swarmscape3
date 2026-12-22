@@ -1,7 +1,7 @@
 // Headless checks of the ecosystem: rules and long-term survival.
 #include "../core/agents/World.h"
 #include <cstdio>
-using namespace auspex;
+using namespace swarmscape;
 static int failures = 0;
 static void check (bool ok, const char* name, double value = 0)
 {

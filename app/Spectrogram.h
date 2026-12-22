@@ -66,9 +66,9 @@ private:
         {
             for (size_t i = 0; i < (size_t) size; ++i)
                 spectrum[i] = past[s][i] * (0.5f - 0.5f * std::cos (6.2831853f * (float) i / (float) size));
-            auspex::timbre::fft (spectrum);
+            swarmscape::timbre::fft (spectrum);
             const auto power = [&] (int bin) { return std::norm (spectrum[(size_t) juce::jlimit (1, size / 2 - 1, bin)]) * 16.0f / ((float) size * (float) size); };
-            const auto edge = [&] (float y) { return auspex::Hearing::lowest * std::exp2 ((((float) h - y) / (float) h * (float) auspex::Hearing::numBands - 0.5f) / auspex::Hearing::bandsPerOctave) / perBin; };
+            const auto edge = [&] (float y) { return swarmscape::Hearing::lowest * std::exp2 ((((float) h - y) / (float) h * (float) swarmscape::Hearing::numBands - 0.5f) / swarmscape::Hearing::bandsPerOctave) / perBin; };
             for (int y = 0; y < h; ++y)
             {
                 const float hi = edge ((float) y), lo = edge ((float) y + 1.0f);

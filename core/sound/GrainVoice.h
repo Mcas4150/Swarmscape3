@@ -4,7 +4,7 @@
 // One agent's grain stream, computed sample by sample so that anything, including another agent's output, can modulate it at audio rate.
 // Timing follows InnerSpace's RealtimeGranulator: a grain starts at a fractional sample time, its window and read position start at the
 // matching fractional offset, its length is not rounded, and the sound is read with Catmull-Rom interpolation.
-namespace auspex
+namespace swarmscape
 {
 // What a grain is born with.
 struct GrainStart

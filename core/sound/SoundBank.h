@@ -5,7 +5,7 @@
 
 // The sounds of the world. Each unit is a short recording with a place in space: similar sounds sit near each other.
 // Every unit is also a piece of food. The built-in units are synthesised; Corpus.h makes them from a folder of recordings.
-namespace auspex
+namespace swarmscape
 {
 struct SoundUnit
 {
@@ -14,6 +14,9 @@ struct SoundUnit
     int pool = 0;    // which species' gene pool it belongs to
     Vec3 position;   // inside the unit sphere
     std::string name; // the recording it came from
+    int generation = 0;    // 0: a recording. More: left by an agent when it died, which had sung a sound of the generation before
+    int eater = 0;         // the number of the agent it was taken by, or 0
+    bool fromRoom = false; // it holds something the microphone heard, however long ago: never to be written to disk by itself
 
     // The same sound an octave, two octaves... down in sample rate, without the frequencies that would not fit. Grains that play a sound much
     // faster than it was recorded read these, so nothing folds back as digital harshness.
@@ -127,7 +130,8 @@ struct SoundBank
 // alive for as long as it might be playing.
 struct SoundSet
 {
-    static constexpr int maxLive = 24, maxSounds = SoundBank::maxUnits + maxLive;
+    static constexpr int maxCaught = 24, maxRemains = 40, maxVoices = 320, maxLive = maxCaught + maxRemains + maxVoices; // from the microphone, from the dead, and bitten out of the voices of others
+    static constexpr int firstRemains = SoundBank::maxUnits + maxCaught, maxEdible = firstRemains + maxRemains, maxSounds = SoundBank::maxUnits + maxLive; // below maxEdible: sounds that lie on the map
 
     explicit SoundSet (const SoundBank& b) : bank (b) {}
 

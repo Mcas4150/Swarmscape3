@@ -2,7 +2,7 @@
 #include "../core/WorldEngine.h"
 #include <ctime>
 #include <cstdio>
-using namespace auspex;
+using namespace swarmscape;
 static int failures = 0;
 static void check (bool ok, const char* name, double value = 0)
 {
@@ -58,7 +58,7 @@ int main()
 
     const auto bank = SoundBank::builtIn();
     struct Case { const char* name; WorldEngineParams p; };
-    std::array<Case, 8> cases {};
+    std::array<Case, 9> cases {};
     cases[0].name = "default";
     cases[1].name = "life at 60x";                  cases[1].p.timeSpeed = 60;
     cases[2].name = "life at 400x";                 cases[2].p.timeSpeed = 400;
@@ -70,6 +70,8 @@ int main()
 
     cases[6].name = "144 agents";                   cases[6].p.world.room = 48;
     cases[7] = cases[5]; cases[7].name = "worst case with 144 agents"; cases[7].p.world.room = 48;
+    cases[8].name = "feeding on voices, as in the app";
+    { auto& p = cases[8].p; p.world.diet = 1; p.world.song = 0.8f; p.world.weather = 0.4f; p.world.taste = 0.7f; p.world.huntByEar = 0.5f; }
 
     for (auto& c : cases)
     {

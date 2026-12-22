@@ -7,19 +7,19 @@
 // A set of sounds and the world that lives on it. Loading a folder builds a new one, and the audio thread moves over to it.
 struct Habitat
 {
-    using Bank = std::shared_ptr<const auspex::SoundBank>; // several worlds can live on the same sounds
+    using Bank = std::shared_ptr<const swarmscape::SoundBank>; // several worlds can live on the same sounds
 
     Habitat (Bank b, juce::uint32 seed, juce::String text, juce::File from) : bank (std::move (b)), engine (*bank, seed), description (std::move (text)), source (std::move (from)) {}
     const Bank bank;
-    auspex::WorldEngine engine;
+    swarmscape::WorldEngine engine;
     const juce::String description;
     const juce::File source;     // where the sounds came from; none for the built-in ones
 
     // Sounds caught by the microphone. They live here, and only here: nothing from the room is written to disk.
-    const auspex::SoundUnit* keep (auspex::SoundUnit unit)
+    const swarmscape::SoundUnit* keep (swarmscape::SoundUnit unit)
     {
         const std::lock_guard<std::mutex> lock (caughtLock);
-        caught.push_back ({ std::make_unique<auspex::SoundUnit> (std::move (unit)), 0 });
+        caught.push_back ({ std::make_unique<swarmscape::SoundUnit> (std::move (unit)), 0 });
         return caught.back().unit.get();
     }
 
@@ -34,7 +34,7 @@ struct Habitat
     }
 
 private:
-    struct Caught { std::unique_ptr<auspex::SoundUnit> unit; int absent; };
+    struct Caught { std::unique_ptr<swarmscape::SoundUnit> unit; int absent; };
     std::mutex caughtLock;
     std::vector<Caught> caught;
 };
@@ -48,7 +48,7 @@ inline std::unique_ptr<Habitat> loadHabitat (const juce::File& source, juce::uin
     auto files = source.isDirectory() ? source.findChildFiles (juce::File::findFiles, true, formats.getWildcardForAllFormats()) : juce::Array<juce::File> { source };
     files.sort();
 
-    std::vector<auspex::Recording> recordings;
+    std::vector<swarmscape::Recording> recordings;
     double seconds = 0;
     for (const auto& file : files)
     {
@@ -64,8 +64,8 @@ inline std::unique_ptr<Habitat> loadHabitat (const juce::File& source, juce::uin
         for (int c = 1; c < audio.getNumChannels(); ++c) audio.addFrom (0, 0, audio, c, 0, n);
         audio.applyGain (0, 0, n, 1.0f / (float) audio.getNumChannels());
 
-        auspex::Recording r { file.getFileNameWithoutExtension().toStdString(), {} };
-        const double ratio = reader->sampleRate / (double) auspex::SoundBank::sampleRate;
+        swarmscape::Recording r { file.getFileNameWithoutExtension().toStdString(), {} };
+        const double ratio = reader->sampleRate / (double) swarmscape::SoundBank::sampleRate;
         r.samples.resize ((size_t) (n / ratio));
         if (std::abs (ratio - 1.0) < 1.0e-6)
             std::copy_n (audio.getReadPointer (0), r.samples.size(), r.samples.begin());
@@ -77,8 +77,8 @@ inline std::unique_ptr<Habitat> loadHabitat (const juce::File& source, juce::uin
         recordings.push_back (std::move (r));
     }
 
-    auto bank = auspex::buildCorpus (recordings);
+    auto bank = swarmscape::buildCorpus (recordings);
     if (bank.units.empty()) return nullptr;
     const auto text = source.getFileName() + ": " + juce::String (bank.units.size()) + " sounds from " + juce::String (recordings.size()) + " recordings";
-    return std::make_unique<Habitat> (std::make_shared<const auspex::SoundBank> (std::move (bank)), seed, text, source);
+    return std::make_unique<Habitat> (std::make_shared<const swarmscape::SoundBank> (std::move (bank)), seed, text, source);
 }

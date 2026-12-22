@@ -3,7 +3,7 @@
 
 // Two ecosystems listening to each other: a climate (usually slow) and a voice (usually at audio rate).
 // Both are the same equation and both run every sample, so either can be a season, an LFO or an oscillator.
-namespace auspex
+namespace swarmscape
 {
 struct Shape
 {

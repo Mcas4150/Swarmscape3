@@ -4,7 +4,7 @@
 
 // Turns recordings into the world's sounds: cut into calls, measure, place by similarity, share out between the species.
 // Runs once when a folder is loaded, away from the audio thread, so it may allocate.
-namespace auspex
+namespace swarmscape
 {
 struct Recording
 {

@@ -1,0 +1,318 @@
+#pragma once
+#include "Landscape.h"
+#include "Picture.h"
+#include "Spectrogram.h"
+
+// The world seen from the front: left-right is panning, height is brightness, size is health and nearness.
+// An agent's ring is its species; its centre is the pool its present sound came from, so you can see voices spread.
+class WorldView : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    Picture picture;
+    juce::Rectangle<int> open; // the part of the view that nothing covers
+
+    int chosen = -1;                          // the agent being inspected
+    std::function<juce::Rectangle<int>()> backdrop; // where a panel lies over the world
+    std::function<void (int)> onChoose;       // -1: the ground was clicked
+
+    int agentAt (juce::Point<float> where) const
+    {
+        int nearest = -1;
+        float best = 16.0f;
+        for (int i = 0; i < World::numAgents; ++i)
+            if (picture.alive (i))
+                if (const float d = place (picture.world.agents[(size_t) i].position).getDistanceFrom (where); d < best) { best = d; nearest = i; }
+        return nearest;
+    }
+
+    void mouseDown (const juce::MouseEvent& e) override { if (onChoose) onChoose (agentAt (e.position)); }
+
+    // Hovering over a sound names the recording it came from.
+    juce::String getTooltip() override
+    {
+        if (picture.habitat == nullptr) return {};
+        const auto mouse = getMouseXYRelative().toFloat();
+        if (const int who = agentAt (mouse); who >= 0) return picture.nameOf (who) + ". Click to look closer";
+        const swarmscape::SoundUnit* nearest = nullptr;
+        float best = 9.0f;
+        for (int i = 0; i < SoundSet::maxEdible; ++i)
+            if (const auto* u = picture.unit (i))
+                if (const float d = place (u->position).getDistanceFrom (mouse); d < best) { best = d; nearest = u; }
+        if (nearest == nullptr) return {};
+        return juce::String (nearest->name.empty() ? "built-in" : nearest->name) + "  " + juce::String (juce::roundToInt (nearest->hz)) + " Hz, "
+             + juce::String ((float) nearest->samples.size() / SoundBank::sampleRate, 2) + " s";
+    }
+
+    // Call after changing the picture: remembers where everyone was, for the trails.
+    void follow()
+    {
+        if (picture.serial == lastSerial) return;
+        lastSerial = picture.serial;
+        now = (now + 1) % trailLength;
+        for (size_t i = 0; i < trails.size(); ++i)
+        {
+            const auto& a = picture.world.agents[i];
+            // A newcomer in this slot starts a trail of its own.
+            if (! a.alive || ! wasAlive[i] || (a.position - trails[i][(now + trailLength - 1) % trailLength]).length() > 0.3f) trails[i].fill (a.position);
+            trails[i][now] = a.position;
+            wasAlive[i] = a.alive;
+
+            const float loud = picture.voices[i].loudness;
+            ripples[i].age += 1.0f / 36.0f;
+            if (a.alive && loud > ripples[i].loud + 0.25f) ripples[i] = { 0.0f, loud, a.position };
+            ripples[i].loud = loud;
+        }
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        const auto circle = [] (juce::Point<float> c, float radius) { return juce::Rectangle<float> (radius * 2, radius * 2).withCentre (c); };
+        const auto middle = place ({});
+        g.fillAll (look::background);
+        if (picture.habitat == nullptr) return;
+
+        // The light of the season, and a sun that goes once round the horizon every year.
+        const auto light = Landscape::season (picture.yearPhase);
+        const float turn = juce::MathConstants<float>::twoPi * picture.yearPhase, reach = scale();
+        const auto sun = middle.translated (-std::cos (turn) * reach * 1.25f, -std::sin (turn) * reach * 0.95f);
+        g.setGradientFill ({ light.withAlpha (0.10f), middle.x, middle.y, light.withAlpha (0.0f), middle.x, middle.y + reach * 1.9f, true });
+        g.fillAll();
+        g.setGradientFill ({ light.withAlpha (0.26f), sun.x, sun.y, light.withAlpha (0.0f), sun.x, sun.y + reach * 1.1f, true });
+        g.fillAll();
+
+        if (land.needs (picture.habitat, getLocalBounds()))
+            land.make (picture.habitat, getLocalBounds(), *picture.habitat->bank, middle, scale());
+        land.draw (g);
+
+        for (int i = 0; i < SoundSet::maxEdible; ++i)
+        {
+            const auto* u = picture.unit (i);
+            if (u == nullptr) continue;
+            const bool ripe = picture.world.ripe[(size_t) i];
+            const auto at = place (u->position);
+            const auto colour = look::species[(size_t) u->pool];
+            g.setColour (colour.withAlpha (ripe ? 0.75f : 0.16f));
+            g.fillEllipse (circle (at, ripe ? 2.2f : 1.4f));
+            if (i >= SoundSet::firstRemains) // left by the dead: a small star that goes out when it has been eaten or has faded
+            {
+                if (! ripe) continue;
+                juce::Path star;
+                star.addStar (at, 4, 2.0f, 7.0f);
+                g.setColour (colour.brighter (0.4f));
+                g.fillPath (star);
+            }
+            else if (i >= SoundBank::maxUnits) // caught live
+            {
+                g.setColour (look::text.withAlpha (ripe ? 0.9f : 0.3f));
+                g.drawEllipse (circle (at, 5.0f), 1.0f);
+            }
+        }
+
+        // Weather: a soft patch of its own colour, named at its centre.
+        for (const auto& f : picture.world.weather.fronts)
+            if (const float felt = f.power() * picture.weather; f.kind >= 0 && felt > 0.01f)
+            {
+                const auto at = place ({ f.x, f.y, 0 });
+                g.setOpacity (0.75f * felt);
+                g.drawImage (sky[(size_t) f.kind], circle (at, f.radius * scale() * 1.25f));
+                g.setFont (SwarmLook::font (13.0f));
+                g.setColour (look::text.withAlpha (juce::jmin (0.8f, felt)));
+                if (open.toFloat().contains (at)) g.drawText (swarmscape::Weather::name (f.kind), juce::Rectangle<float> (60, 16).withCentre (at), juce::Justification::centred);
+            }
+
+        // Calls spread like rings on water.
+        for (size_t i = 0; i < ripples.size(); ++i)
+            if (const auto& r = ripples[i]; r.age < 1.0f)
+            {
+                g.setColour (look::species[i / World::perSpecies].withAlpha (0.45f * (1.0f - r.age) * (1.0f - r.age)));
+                g.drawEllipse (circle (place (r.from), 8.0f + 44.0f * std::sqrt (r.age)), 1.2f);
+            }
+
+        const auto& agents = picture.world.agents;
+        for (size_t i = 0; i < agents.size(); ++i)
+        {
+            if (! agents[i].alive) continue;
+            for (size_t k = 3; k < trailLength; k += 4) // six strokes, getting thinner and fainter
+            {
+                const auto a = trails[i][(now + k - 2) % trailLength], b = trails[i][(now + juce::jmin (k + 2, trailLength)) % trailLength];
+                g.setColour (look::species[i / World::perSpecies].withAlpha (0.35f * (float) k / (float) trailLength));
+                g.drawLine ({ place (a), place (b) }, 2.2f * (float) k / (float) trailLength);
+            }
+        }
+
+        // Who is feeding on whose voice: a stream in the eater's colour, running towards it.
+        for (size_t i = 0; i < agents.size(); ++i)
+            if (const auto& a = agents[i]; a.alive && a.feedingOn >= 0)
+            {
+                const auto from = place (agents[(size_t) a.feedingOn].position), to = place (a.position);
+                g.setColour (look::species[(size_t) a.species].withAlpha (0.7f));
+                g.drawLine ({ from, to }, 2.0f);
+                for (int k = 0; k < 3; ++k) g.fillEllipse (circle (from + (to - from) * std::fmod ((float) picture.serial * 0.03f + (float) k / 3.0f, 1.0f), 2.6f));
+            }
+
+        // Who is modulating whom.
+        for (size_t i = 0; i < agents.size(); ++i)
+            if (const auto& v = picture.voices[i]; agents[i].alive && v.listeningTo >= 0 && agents[(size_t) v.listeningTo].alive)
+            {
+                g.setColour (look::text.withAlpha (0.45f * juce::jlimit (0.0f, 1.0f, v.depth)));
+                g.drawLine ({ place (agents[i].position), place (agents[(size_t) v.listeningTo].position) }, 1.0f);
+            }
+
+        for (size_t i = 0; i < agents.size(); ++i)
+        {
+            const auto& a = agents[i];
+            if (! a.alive) continue;
+            const auto species = look::species[i / World::perSpecies];
+            const auto at = place (a.position);
+            const float near = 1.0f + 0.35f * a.position.z;
+            const float radius = near * (3.0f + 6.0f * juce::jlimit (0.0f, 1.3f, a.health / World::fullHealth));
+            const float strength = (1.0f - 0.5f * juce::jmin (1.0f, a.age / a.lifespan)) * juce::jlimit (0.5f, 1.0f, 0.75f + 0.3f * a.position.z);
+
+            const float loud = juce::jlimit (0.0f, 1.0f, picture.voices[i].loudness);
+            if (loud > 0.02f)
+            {
+                g.setOpacity (0.9f * loud);
+                g.drawImage (glow[i / World::perSpecies], circle (at, radius + 12.0f + 14.0f * loud));
+            }
+            const auto *voice = picture.unit (a.sound), *meal = picture.unit (a.meal);
+            if (voice != nullptr)
+            {
+                const auto from = look::species[(size_t) voice->pool];
+                g.setColour ((meal == nullptr ? from : from.interpolatedWith (look::species[(size_t) meal->pool], a.digestion)).withAlpha (strength));
+                g.fillEllipse (circle (at, radius * 0.6f));
+            }
+            g.setColour (species.withAlpha (strength));
+            g.drawEllipse (circle (at, radius), 1.6f);
+            if ((int) i == chosen)
+            {
+                g.setColour (look::text);
+                g.drawEllipse (circle (at, radius + 6.0f), 1.5f);
+                g.setFont (SwarmLook::font (13.0f, true));
+                g.drawText (picture.nameOf (chosen), juce::Rectangle<float> (120, 16).withCentre (at.translated (0, -radius - 17.0f)), juce::Justification::centred);
+            }
+        }
+        if (backdrop)
+        {
+            g.setColour (look::background.withAlpha (0.8f));
+            g.fillRoundedRectangle (backdrop().toFloat(), 10.0f);
+        }
+    }
+
+private:
+    // The world sits in the part no panel covers; the land carries on behind them.
+    float scale() const { return juce::jmin ((float) open.getWidth() / 2.1f, (float) open.getHeight() / 2.1f); }
+    juce::Point<float> place (swarmscape::Vec3 v) const { return open.toFloat().getCentre().translated (v.x * scale(), -v.y * scale()); }
+
+    static juce::Image makeGlow (juce::Colour c)
+    {
+        juce::Image image (juce::Image::ARGB, 96, 96, true);
+        juce::Graphics g (image);
+        juce::ColourGradient fade (c.withAlpha (0.75f), 48, 48, c.withAlpha (0.0f), 48, 0, true);
+        fade.addColour (0.45, c.withAlpha (0.25f));
+        g.setGradientFill (fade);
+        g.fillAll();
+        return image;
+    }
+
+    const std::array<juce::Image, 4> sky { makeGlow (juce::Colour (0xffd8d2b0)), makeGlow (juce::Colour (0xff4a86c8)), makeGlow (juce::Colour (0xffa8d8f0)), makeGlow (juce::Colour (0xffb8c0c0)) }; // wind, rain, cold, fog
+
+    static constexpr size_t trailLength = 24;
+    struct Ripple { float age = 1, loud = 0; swarmscape::Vec3 from; };
+    std::array<Ripple, World::numAgents> ripples;
+    Landscape land;
+    std::array<std::array<swarmscape::Vec3, trailLength>, World::numAgents> trails {};
+    std::array<bool, World::numAgents> wasAlive {};
+    size_t now = 0;
+    juce::uint32 lastSerial = 0;
+    const std::array<juce::Image, 3> glow { makeGlow (look::species[0]), makeGlow (look::species[1]), makeGlow (look::species[2]) };
+};
+
+// Populations over time.
+class History : public juce::Component
+{
+public:
+    void add (const Picture& p)
+    {
+        // One point per world day while life is slow, one per screen refresh when it is fast.
+        const auto today = (juce::int64) p.day;
+        if (today == lastDay) return;
+        lastDay = today;
+        auto& point = points[(size_t) (count++ % points.size())];
+        point = {};
+        for (size_t i = 0; i < p.world.agents.size(); ++i) point[i / World::perSpecies] += p.world.agents[i].alive;
+    }
+
+    // A river, as wide as the world is full, with a current for each species.
+    void paint (juce::Graphics& g) override
+    {
+        const auto area = getLocalBounds().toFloat().reduced (0.0f, 3.0f);
+        const int shown = (int) juce::jmin (count, points.size());
+        if (shown < 2) return;
+        const auto at = [&] (int i) -> const std::array<int, 3>& { return points[(count - (size_t) shown + (size_t) i) % points.size()]; };
+        int most = 30;
+        for (int i = 0; i < shown; ++i) most = juce::jmax (most, at (i)[0] + at (i)[1] + at (i)[2]);
+        const float each = area.getHeight() / (float) most;
+        const auto edge = [&] (int i, int s) // the upper bank of current s
+        {
+            const auto& n = at (i);
+            float y = area.getCentreY() - 0.5f * each * (float) (n[0] + n[1] + n[2]);
+            for (int k = 0; k < s; ++k) y += each * (float) n[(size_t) (2 - k)]; // the highest voices on top
+            return juce::Point<float> (area.getX() + area.getWidth() * (float) i / (float) (shown - 1), y);
+        };
+        for (int s = 0; s < 3; ++s)
+        {
+            juce::Path path;
+            path.startNewSubPath (edge (0, s));
+            for (int i = 1; i < shown; ++i) path.lineTo (edge (i, s));
+            for (int i = shown; --i >= 0;) path.lineTo (edge (i, s + 1));
+            path.closeSubPath();
+            g.setColour (look::species[(size_t) (2 - s)].withAlpha (0.55f));
+            g.fillPath (path);
+        }
+    }
+
+private:
+    std::array<std::array<int, 3>, 720> points {};
+    size_t count = 0;
+    juce::int64 lastDay = -1;
+};
+
+// The sound of the world as it scrolls by, each species in its own colour, and at the right edge the agents, each at the pitch where it now sings.
+class NicheView : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    NicheView() { setTooltip ("What the world sounds like, low to high. Colours are species; white is where they sing on top of each other. The dots are the agents now."); }
+
+    Picture picture;
+    Spectrogram spectrum;
+
+    void resized() override { spectrum.fit (getLocalBounds().toFloat().reduced (10.0f, 4.0f).withTrimmedRight (56.0f)); }
+
+    void paint (juce::Graphics& g) override
+    {
+        auto area = getLocalBounds().toFloat();
+        area.reduce (10.0f, 4.0f);
+
+        const auto now = area.removeFromRight (56.0f);
+        spectrum.draw (g, area);
+        const float step = area.getHeight() / (float) swarmscape::Hearing::numBands;
+        g.setFont (SwarmLook::font (11.0f));
+        for (int b = 0; b < swarmscape::Hearing::numBands; b += 4)
+        {
+            const float hz = swarmscape::Hearing::centre (b), y = area.getBottom() - step * ((float) b + 0.5f);
+            g.setColour (look::text.withAlpha (0.08f));
+            g.fillRect (area.getX(), y, area.getWidth(), 1.0f);
+            g.setColour (look::text.withAlpha (0.6f));
+            g.drawText (hz < 1000 ? juce::String ((int) hz) + " Hz" : juce::String (hz / 1000, 1) + " kHz", area.withY (y - 15.0f).withHeight (14.0f).withTrimmedLeft (4), juce::Justification::left);
+        }
+        for (size_t i = 0; i < picture.voices.size(); ++i)
+        {
+            if (! picture.world.agents[i].alive) continue;
+            const float y = now.getBottom() - step * (picture.voices[i].band + 0.5f);
+            const float x = now.getX() + 8.0f + (now.getWidth() - 14.0f) * (float) (i * 29 % picture.voices.size()) / (float) picture.voices.size();
+            const float loud = juce::jlimit (0.0f, 1.0f, picture.voices[i].loudness), radius = 1.8f + 3.0f * loud;
+            g.setColour (look::species[i / World::perSpecies].withAlpha (0.5f + 0.5f * loud));
+            g.fillEllipse (juce::Rectangle<float> (radius * 2, radius * 2).withCentre ({ x, y }));
+        }
+    }
+};
