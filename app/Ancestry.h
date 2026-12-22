@@ -2,6 +2,7 @@
 #include <JuceHeader.h>
 #include "sound/Hearing.h"
 #include "sound/SoundBank.h"
+#include "sound/Stomach.h"
 #include <map>
 
 // Where a sound came from: one step for every time a piece was bitten out of a voice, or left by somebody who died.
@@ -14,6 +15,7 @@ struct Ancestor
     bool you = false, eaterIsYou = false, fromRoom = false, caught = false; // caught: straight from the microphone
     double day = 0;
     float hz = 440, earHz = 0;
+    swarmscape::Stomach stomach;         // what the eater did to it
     std::array<float, swarmscape::Hearing::numBands> bands {}; // its spectrum, the strongest band at 1
     std::shared_ptr<const std::vector<juce::int16>> audio;     // 48 kHz. Null if it is no longer kept
 

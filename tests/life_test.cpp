@@ -52,9 +52,11 @@ int main()
       check (leave < 0.8 * stay, "agents sing around the rain", leave / stay); }
 
     { // The dead: a stand-in for the app's collecting thread. Remains must be eaten and sung, never be copied too often, and fade.
-      WorldEngine e (bank, 3); e.prepare (48000); WorldEngineParams p; p.timeSpeed = 20; p.remains = 1; p.world.song = 1; p.world.digestion = 0.6f;
-      std::vector<std::unique_ptr<SoundUnit>> kept; int eldest = 0, most = 0; bool sound = true;
-      const timbre::Map map (bank); double quietest = 1;
+      // One world proves little, so this judges the average of four.
+      double mostSum = 0; int oldest = 0, fewest = 1000, unfaded = 0; double quietest = 1; bool sound = true; const timbre::Map map (bank);
+      for (uint32_t seed = 3; seed < 7; ++seed) {
+      WorldEngine e (bank, seed); e.prepare (48000); WorldEngineParams p; p.timeSpeed = 20; p.remains = 1; p.world.song = 1; p.world.digestion = 0.6f;
+      std::vector<std::unique_ptr<SoundUnit>> kept; int eldest = 0, most = 0;
       for (int i = 0; i < 48000 * 25; ++i)
       {
           float l, r; e.processSample (p, l, r); sound &= std::isfinite (l);
@@ -68,12 +70,14 @@ int main()
           if (i % 4800 == 0) { int now = 0; for (auto& a : e.getWorld().agents) now += a.alive && e.getWorld().sounds[a.sound].generation > 0; most = std::max (most, now); }
       }
       std::printf ("      %d remains, oldest generation %d, at most %d agents singing them at once, quietest rms %.4f\n", (int) kept.size(), eldest, most, quietest);
-      check (sound && kept.size() > 10 && most > 3, "the dead are eaten and sung again", most);
-      check (eldest >= 2, "copies of copies", eldest);
-      check (quietest > 1e-4, "no remains are silent", quietest);
+      mostSum += most; oldest = std::max (oldest, eldest); fewest = std::min (fewest, (int) kept.size());
       WorldParams wp; wp.food = 0; wp.speciesReturn = false; auto& w = e.getWorld(); for (int t = 0; t < 13000 + 64; ++t) w.tick (wp);
       int left = 0; for (int id = SoundSet::firstRemains; id < SoundSet::maxEdible; ++id) left += w.ripe[(size_t) id];
-      check (left == 0, "what nobody eats fades", left); }
+      unfaded += left; }
+      check (sound && fewest > 10 && mostSum / 4 > 3, "the dead are eaten and sung again", mostSum / 4);
+      check (oldest >= 2, "copies of copies", oldest);
+      check (quietest > 1e-4, "no remains are silent", quietest);
+      check (unfaded == 0, "what nobody eats fades", unfaded); }
 
     { // Living on each other: the ecology must hold, voices must pass round and change, and ears must find where their prey sings.
       const timbre::Map map (bank); double alive = 0, none = 0; long looks = 0; int bites = 0, eldest = 0, foreign = 0, singers = 0, unheard = 0, lost = 0, fromBank = 0; bool timely = true; double fits = 0, chance = 0; long pairs = 0; 

@@ -68,7 +68,7 @@ struct Preset
         {
             juce::Array<juce::var> bands;
             for (float b : a.bands) bands.add (juce::roundToInt (100 * b));
-            steps.add (juce::Array<juce::var> { uid, a.parent, a.species, a.singer, a.eater, a.day, a.hz, a.earHz, juce::var (bands) });
+            steps.add (juce::Array<juce::var> { uid, a.parent, a.species, a.singer, a.eater, a.day, a.hz, a.earHz, juce::var (bands), juce::Array<juce::var> { a.stomach.stretch, a.stomach.fold, a.stomach.shatter } });
         }
         w->setProperty ("ancestry", steps);
         juce::Array<juce::var> ripe, agents;
@@ -178,6 +178,9 @@ struct Preset
                 a.day = o[5];
                 a.hz = f[6];
                 a.earHz = f[7];
+                std::array<float, 3> doses {};
+                read (o[9], doses);
+                a.stomach = { doses[0], doses[1], doses[2] };
                 if (const auto* bands = o[8].getArray())
                     for (int b = 0; b < juce::jmin (bands->size(), (int) a.bands.size()); ++b) a.bands[(size_t) b] = juce::jlimit (0.0f, 1.0f, (float) (*bands)[b] / 100.0f);
                 if (a.uid > 0 && a.parent < a.uid) p.ancestry[a.uid] = a;

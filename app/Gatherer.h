@@ -63,7 +63,9 @@ public:
             unit.samples = resampled (relic->samples.data(), relic->length, relic->sampleRate);
             unit.name = (relic->eater > 0 ? "a piece of " : "remains of ") + (relic->you ? std::string ("you") : look::name (relic->species, relic->id).toStdString());
             unit.eater = relic->eater;
-            if (relic->eater > 0) swarmscape::Ear::taste (unit.samples, relic->earHz, swarmscape::SoundBank::sampleRate);
+            const auto stomach = relic->stomach;
+            const auto seed = relic->seed;
+            const float earHz = relic->eater > 0 ? relic->earHz : 0.0f;
             unit.generation = relic->generation;
             unit.fromRoom = relic->fromRoom;
             const auto where = relic->position;
@@ -76,7 +78,11 @@ public:
             step.eaterIsYou = relic->eaterIsYou;
             step.day = relic->day;
             step.earHz = relic->earHz;
+            step.stomach = stomach;
             habitat->engine.relicTaken();
+            // The engine can hand over the next piece while this one is being digested.
+            if (earHz > 0) swarmscape::Ear::taste (unit.samples, earHz, swarmscape::SoundBank::sampleRate);
+            stomach.digest (unit.samples, swarmscape::SoundBank::sampleRate, seed);
             bring (std::move (unit), &where, step);
         }
     }

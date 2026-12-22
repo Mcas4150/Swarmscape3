@@ -31,7 +31,7 @@ struct Agent
 {
     enum Gene { speed, cohesion, separation, alignment, hunting, fleeing, foraging, pitch, calling, grainSize, grainRate,
                 listensTo, feelsPitch, feelsPosition, feelsOnsets, feelsLevel,
-                tasteX, tasteY, tasteZ, pickiness, bodySize, bodyShape, bodyRing, ear, earWidth, numGenes }; // only ever add at the end: presets store them in this order
+                tasteX, tasteY, tasteZ, pickiness, bodySize, bodyShape, bodyRing, ear, earWidth, stretch, fold, shatter, numGenes }; // only ever add at the end: presets store them in this order
     enum Doing { wandering, flocking, hunting_, searching, fleeing_, foraging_ }; // its strongest urge
     enum Fate { living, starved, hunted, oldAge };
     enum Relation { nearest, kin, prey, predator, numRelations };

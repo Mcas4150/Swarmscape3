@@ -6,7 +6,7 @@
 11. [Weather](#11-weather) · 12. [The microphone](#12-the-microphone) · 13. [Every knob](#13-every-knob) · 14. [The window](#14-the-window) ·
 15. [Patches, moments, files](#15-patches-moments-files) · 16. [Threads](#16-threads) · 17. [Tests](#17-tests) · 18. [Limits](#18-known-limits) · 19. [Ideas](#19-ideas-not-built) ·
 20. [The ground remembers](#20-the-ground-remembers) · 21. [You as a creature](#21-you-as-a-creature) ·
-22. [Lineage](#22-lineage)
+22. [Lineage](#22-lineage) · 23. [Stomachs](#23-stomachs)
 
 ## 1. In one minute
 
@@ -62,7 +62,7 @@ When a group is full, the oldest sound nobody is singing or digesting makes room
 Up to 48 per species. State: position, velocity, health (100 is full, up to 130), age and lifespan (90–240 days), a song, a **sound** it sings, a
 **meal** it is digesting and how far, its **tune** (octaves it has moved to be heard), and a family record: number, parent, generation, children, meals, kills.
 
-**25 genes**, each 0 to 1. A child's are its parent's ± 0.1.
+**28 genes**, each 0 to 1. A child's are its parent's ± 0.1.
 
 | Gene | Effect |
 |---|---|
@@ -78,6 +78,7 @@ Up to 48 per species. State: position, velocity, health (100 is full, up to 130)
 | Body size, shape, ring | three resonances (section 8) |
 | **Ear** | the band it feeds in, 90 Hz to 16 kHz |
 | **Ear width** | narrow: more from what fits. Wide: more voices fit |
+| **Stretch, Fold, Shatter** | what it does to what it bites off (section 23) |
 
 The first agents of a line have random genes, except that the ear starts near where the prey's family sings.
 
@@ -92,7 +93,8 @@ This is the heart of the piece. All of it scales with *Diet* (1 in the app). Con
 4. **The bite is heard.** The eaten band is cut out of the prey's voice while it is being fed on, and closes again over about 1.5 days.
 5. **The prey dodges.** It moves its pitch away from the eater's ear, which children inherit as part of `tune`.
 6. **The mouthful.** For every 4 units of health taken (or on a kill), the last 0.7 s of the prey's actual output is copied, filtered with the eater's
-   ear (80% the band, 20% the whole, so it stays recognisable), levelled, placed on the timbre map, and given to the eater as a meal.
+   ear (80% the band, 20% the whole, so it stays recognisable), changed by the eater's stomach (section 23), levelled,
+   placed on the timbre map, and given to the eater as a meal.
 7. **Digestion.** Each mouthful replaces *Digestion* (35%) of the voice; meanwhile grains come from both sounds in proportion. When another meal
    arrives first, the half-digested one is kept with that probability.
 8. **Passing on.** Children inherit the digested sound. Each sound counts how often it has been passed on (`generation`), which the inspector shows.
@@ -183,6 +185,7 @@ a moment (`fromRoom`). A **recording** you make does contain them, as agents sin
 | Flocking | cohesion, alignment and separation together |
 | Sync | how strongly kin pull their calls together |
 | Digestion | how much of a voice one meal replaces |
+| Transform | how strongly stomachs change it: section 23 |
 | Taste | how much picky agents gain by eating what they like on the map |
 | Hunt by ear | from seeing prey to hearing it |
 | Diet | from eating recordings (0) to living on each other's voices (1) |
@@ -216,7 +219,7 @@ Double-click a knob to put it back.
 ## 15. Patches, moments, files
 
 - A **patch** is the knobs, without Level, Your ear and Hear you, which belong to you and your room. It loads into the living world and can glide there over 0, 2, 8 or 30 s; a knob you hold leaves the
-  glide. `*` means changed. Ten starters are built in. They were chosen by reasoning, not by ear. Yours are in `~/Music/Swarmscape/Patches/*.swarmpatch`.
+  glide. `*` means changed. Eleven starters are built in. They were chosen by reasoning, not by ear. Yours are in `~/Music/Swarmscape/Patches/*.swarmpatch`.
 - A **moment** is the knobs and the exact world: agents (not you), genes, songs, weather, the ground, random state, the folder of sounds, and the audio of remains and mouthfuls in use.
   `~/Music/Swarmscape/*.swarmscape`, usually a few MB. If the folder of sounds has changed, you get the knobs and a new world. Old
   `.auspex` moments open too; knobs they don't know are set so that they sound as they did.
@@ -231,7 +234,7 @@ All are readable JSON, except the audio inside.
 | Audio | world and voices; allocates nothing | `Latest<Picture>` out; atomics and `arriving` in |
 | Message | window, knobs, files chosen | |
 | Loader | folder to `Habitat` (sounds + engine), then a crossfade | `arriving` |
-| Gatherer | microphone calls, mouthfuls, remains: resample, filter, level, place | `waitingRelic()` out of the engine, `offer()` into it |
+| Gatherer | microphone calls, mouthfuls, remains: resample, filter, digest, level, place | `waitingRelic()` out of the engine, `offer()` into it |
 | Recorder | writes the WAV | JUCE's threaded writer |
 
 `Habitat` owns gathered sounds and frees one only 300 pictures after the world stopped using it, so no grain can still be reading it.
@@ -247,6 +250,7 @@ All are readable JSON, except the audio inside.
 | niche | finding gaps, giving way, modulation, saved moments |
 | voice | clean pitch, songs, bodies, the place |
 | you | the ground's memory and colour; your voice, being eaten, hunger, dying and returning, kin learning from you |
+| stomach | stretching, folding, shattering, and that voices thin out less with them |
 | life | weather, remains, **feeding on voices**, solo, family records, replay |
 
 `Swarmscape --snapshot file.png [folder]` checks the app itself: patches, moments, recording, the microphone path, and a picture of each tab.
@@ -256,13 +260,12 @@ All are readable JSON, except the audio inside.
 - Everything at maximum at 400x needs 61-73% of one M1 Pro core with 96 agents and 93-104% with 144, over the test's 60% limit.
 - A mouthful reaches its eater a few milliseconds of real time later. In very fast worlds that is several days, and only some are copied.
 - A saved world continues exactly only in the engine; in the app, when mouthfuls arrive depends on the computer.
-- After many bites a voice becomes narrow and resonant. That is the point, but *Digestion* or *Diet* turned down brings back detail.
+- With *Transform* at 0, voices become narrow and resonant after many bites. Up, they stay broader but lose resemblance to the recording.
 - Stereo only. Nobody has tuned the starter patches by ear yet.
 
 ## 19. Ideas, not built
 
-Digestion that transforms (stretch, fold, shatter), as inherited genes rather than fixed per species, because each species is tied to a range
-and would otherwise always process it the same way; MIDI and knob automation; quad or VBAP; ESP32-S3 speakers that each carry a part of the world; the May-Leonard equations as climate (parked).
+MIDI and knob automation; quad or VBAP; ESP32-S3 speakers that each carry a part of the world; the May-Leonard equations as climate (parked).
 
 ## 20. The ground remembers
 
@@ -308,7 +311,7 @@ In fast worlds you live and starve fast too; 1x to 4x is playable.
 Every piece bitten out of a voice, and every sound left by the dead, remembers what its singer was singing at that moment. Following those links back always
 ends at a beginning: a recording, a microphone catch, or you.
 
-The **Lineage** tab shows the line of the agent you clicked, newest first: who bit it out of whom, on which day, in which band, with the spectrum of each
+The **Lineage** tab shows the line of the agent you clicked, newest first: who bit it out of whom, on which day, in which band, what their stomach did to it, with the spectrum of each
 step (90 Hz to 16 kHz). Click a step to hear it. **Play the line** starts at the recording and plays every step up to now, with the world turned down; it
 works with Sound off, and recordings don't contain it.
 
@@ -316,3 +319,23 @@ works with Sound off, and recordings don't contain it.
 - You hear the pieces themselves, as they were bitten: before the next singer's octave shift, body and grains. The next step contains those.
 - Only steps that lead to a sound still in the world are kept. If their audio passes 150 MB, the oldest is dropped and its row turns grey; its story stays.
 - A moment stores the steps, but not their audio, to stay small. Pieces of you, and of the room, are not in moments at all.
+
+## 23. Stomachs
+
+`core/sound/Stomach.h`
+
+A mouthful is first filtered by the eater's ear, then changed by its stomach, in this order:
+
+- **Stretch**: up to three times as long at the same pitch, each moment smeared over its surroundings. Attacks become textures.
+- **Fold**: the loud parts fold back on themselves and grow overtones (worked out at four times the sample rate, so nothing aliases).
+- **Shatter**: broken into splinters of 2 to 25 ms, scattered up to 0.12 s from where they were, some moved by octaves and fifths, with gaps.
+
+Three genes set how much of each, times *Transform*. A gene below 0.25 does nothing, so a line can lose an ability. The first agents have random
+stomachs and children inherit them with small changes.
+
+**These are genes and not traits of a species on purpose.** Each species is tied to a range of the spectrum, so a fixed stomach per species would process each range
+the same way for ever. This way any species can come to digest in any way, and two groups of one species can differ. Nothing rewards a stomach directly: it matters
+through how clearly its owner is heard and how well it fits the ears of those who hunt it. How strong that pressure is has not been measured.
+
+In three test worlds, voices passed on three times or more filled 4.8 of the 16 bands when only filtered and 6.9 with *Transform* at 1.
+Digesting takes about 7 ms per mouthful, on the Gatherer thread.

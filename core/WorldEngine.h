@@ -7,6 +7,7 @@
 #include "sound/GrainVoice.h"
 #include "sound/Hearing.h"
 #include "sound/Place.h"
+#include "sound/Stomach.h"
 #include "sound/YourVoice.h"
 
 // Runs the world from the audio clock and gives every agent a grain stream.
@@ -29,6 +30,7 @@ struct WorldEngineParams
     float findGap = 0.5f;         // how fast agents shift their pitch towards quieter bands (also: clear callers have more young)
     float giveWay = 0.3f;         // how readily they hold a call back while their band is busy
 
+    float transform = 0.0f;       // how strongly eaters change what they bite off, each as its genes say. 0: they only filter it
     float remains = 0.5f;         // how often an agent that dies leaves the last of its song as food
     int solo = -1;                // hear only this agent; the others live on as before
     float body = 0.5f;            // how much of each voice comes through its body's resonances
@@ -116,7 +118,7 @@ public:
     // SoundUnit of it and offers that back. Null if there is nothing to collect.
     // The same way, an agent gets the mouthful it took of another's voice.
     static constexpr int memorySize = 1 << 16; // samples
-    struct Relic { std::vector<float> samples; int length = 0, id = 0, species = 0, generation = 1, eater = 0; float earHz = 0; bool fromRoom = false, you = false, eaterIsYou = false; int parent = 0; double day = 0; Vec3 position; float sampleRate = 48000; };
+    struct Relic { std::vector<float> samples; int length = 0, id = 0, species = 0, generation = 1, eater = 0; float earHz = 0; bool fromRoom = false, you = false, eaterIsYou = false; int parent = 0; double day = 0; Stomach stomach; uint32_t seed = 1; Vec3 position; float sampleRate = 48000; };
     const Relic* waitingRelic() const { return relicReady.load (std::memory_order_acquire) ? &relic : nullptr; }
     void relicTaken() { relicReady.store (false, std::memory_order_release); }
     float linkDepth (int agent) const { return voices[(size_t) agent].linkDepth; }
@@ -190,7 +192,7 @@ private:
             for (int n = 0, first = rng.below (World::numAgents); n < World::numAgents; ++n)
                 if (const int i = (first + n) % World::numAgents, prey = world.bite[(size_t) i]; prey >= 0)
                 {
-                    write (world.agents[(size_t) prey], voices[(size_t) prey], prey, 0.7f, &world.agents[(size_t) i]);
+                    write (world.agents[(size_t) prey], voices[(size_t) prey], prey, 0.7f, &world.agents[(size_t) i], p.transform);
                     break;
                 }
         for (int i = 0; i < World::numAgents; ++i) follow (i, p, samplesPerTick, late);
@@ -324,7 +326,7 @@ private:
     }
 
     // The last seconds of an agent's voice, for the collecting thread. eater: who takes it, or nobody.
-    void write (const Agent& a, const Voice& v, int index, float seconds, const Agent* eater = nullptr)
+    void write (const Agent& a, const Voice& v, int index, float seconds, const Agent* eater = nullptr, float transform = 0)
     {
         const int length = (int) std::min ({ v.recorded, (int64_t) memorySize, (int64_t) (seconds * sampleRate) });
         const auto &sung = world.sounds[a.sound], &eaten = world.sounds[a.meal];
@@ -341,6 +343,9 @@ private:
         relic.you = a.you;
         relic.eaterIsYou = eater != nullptr && eater->you;
         relic.day = world.day();
+        relic.stomach = {};
+        if (eater != nullptr) relic.stomach = { Stomach::dose (eater->dna[Agent::stretch], transform), Stomach::dose (eater->dna[Agent::fold], transform), Stomach::dose (eater->dna[Agent::shatter], transform) };
+        relic.seed = (uint32_t) world.ticks * 31u + (uint32_t) a.id;
         // What it was mostly singing: a uid, or -(n + 1) for recording n. You are the beginning of a line yourself.
         const int mostly = a.digestion > 0.5f ? a.meal : a.sound;
         relic.parent = a.you ? 0 : mostly < SoundBank::maxUnits ? -(mostly + 1) : world.sounds[mostly].uid;

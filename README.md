@@ -3,7 +3,7 @@
 An ecosystem you listen to, successor to BoidGran and the 2023 Swarmscape. Called Auspex until December 2026.
 
 Three species live on **each other's voices**. Each agent has an ear, a band it feeds in, and draws its energy from what its prey sings there. It takes
-a real piece of that sound, digests it and sings it on, until its own hunters bite it out again. Your recordings only seed the world; from there the
+a real piece of that sound, digests it (stretching, folding or shattering it, as its genes say) and sings it on, until its own hunters bite it out again. Your recordings only seed the world; from there the
 spectrum evolves by itself. Agents flock, breed, sing in dialects, dodge the ears that eat them, mark the ground they sing on, leave their sound when they die, and live through
 seasons and weather.
 
@@ -40,4 +40,4 @@ JUCE is taken from `~/Downloads/Software/JUCE`; pass `-DJUCE_DIR=...` to use ano
 
 - `core/`: the ecosystem, in plain C++ without JUCE. `agents/` the rules of life and weather, `sound/` the sounds and voices, `WorldEngine.h` both together.
 - `app/`: the window (`Main.cpp`, `Views.h`, `Inspector.h`, `Look.h`), folders (`Habitat.h`), patches and moments, the microphone (`Gatherer.h`), recording.
-- `tests/`: eight small programs. `app/MayLeonardMain.cpp` is the parked two-equation instrument.
+- `tests/`: nine small programs. `app/MayLeonardMain.cpp` is the parked two-equation instrument.

@@ -23,6 +23,7 @@ public:
         add (life, "sync", "Sync", 0.0, 4.0, 1.0, 1.0, "Fireflies: how strongly neighbours of a species pull their calls together.", sync);
         add (life, "digestion", "Digestion", 0.0, 1.0, 0.35, 0.35, "How much of an agent's voice one meal replaces. 0: it keeps the sound it was born with.", digestion);
 
+        add (life, "transform", "Transform", 0.0, 1.0, 0.6, 0.5, "How strongly agents change what they bite off before they sing it. Each stretches, folds or shatters as its genes say, so ways of digesting evolve. 0: they only filter it.", transform);
         add (life, "taste", "Taste", 0.0, 1.0, 0.7, 0.5, "0: every sound feeds alike. Up: agents born picky seek the timbres they like and thrive on them; children inherit the taste.", taste);
         add (life, "huntByEar", "Hunt by ear", 0.0, 1.0, 0.5, 0.5, "0: hunters see. 1: they find mostly those who call, but the silent hardly breed.", huntByEar);
 
@@ -136,7 +137,7 @@ public:
         soundsLabel.setFont (SwarmLook::font (13.0f));
         gatherer.live (current);
 
-        setSize (1400, 900);
+        setSize (1440, 920);
         if (openAudio) { gatherer.start(); setAudioChannels (0, 2); }
         startTimerHz (30);
     }
@@ -302,7 +303,7 @@ public:
         gliding.clear();
         patches.current = -1;
         // Moments from before these knobs should still sound as they did.
-        for (const auto& [id, value] : { std::pair { "agents", 48.0 }, { "song", 0.0 }, { "body", 0.0 }, { "space", 0.0 }, { "weather", 0.0 }, { "remains", 0.0 }, { "diet", 0.0 }, { "ground", 0.0 } }) knobs[id]->setValue (value);
+        for (const auto& [id, value] : { std::pair { "agents", 48.0 }, { "song", 0.0 }, { "body", 0.0 }, { "space", 0.0 }, { "weather", 0.0 }, { "remains", 0.0 }, { "diet", 0.0 }, { "ground", 0.0 }, { "transform", 0.0 } }) knobs[id]->setValue (value);
         for (const auto& [id, value] : p.knobs)
             if (const auto knob = knobs.find (id); knob != knobs.end()) knob->second->setValue (value);
         applySwitches (p);
@@ -721,14 +722,14 @@ public:
         r.removeFromBottom (gap);
         const auto fill = [] (juce::Rectangle<int> area, juce::OwnedArray<Knob>& row) { layout (area.withTrimmedTop (title).reduced (6, 0).withTrimmedBottom (6), row); };
 
-        // Every knob gets the same width: eighteen in the first row, sixteen in the second.
+        // Every knob gets the same width: nineteen in the first row, sixteen in the second.
         const auto group = [&] (juce::Rectangle<int>& row, juce::Rectangle<int>& area, juce::OwnedArray<Knob>& set, int left)
         {
             area = row.removeFromLeft (row.getWidth() * set.size() / left);
             if (left > set.size()) area.removeFromRight (gap);
             fill (area, set);
         };
-        group (first, lifeArea, life, 18);
+        group (first, lifeArea, life, 19);
         group (first, nicheArea, niche, 6);
         group (first, aroundArea, around, 4);
         group (second, grainArea, grain, 16);
@@ -790,6 +791,7 @@ private:
         p.world.diet = diet;
         p.world.change = restless;
         p.decay = decay;
+        p.transform = transform;
         p.ground = ground;
         p.world.memory = memory;
         p.hearYou = hearYou;
@@ -829,6 +831,7 @@ private:
         p.serial = ++pictureCount;
         p.weather = weather;
         p.ground = ground;
+        p.transform = transform;
         pictures.publish();
     }
 
@@ -864,7 +867,7 @@ private:
     std::atomic<juce::uint32> worldNumber { 0 };
 
     std::atomic<float> timeSpeed, agents, food, hunger, predation, flocking, sync, digestion, taste, huntByEar;
-    std::atomic<float> grainMs, grainHz, irregular, shape, level, toPitch, toPosition, toOnsets, toLevel, genes, song, body, space, decay, remains, weather, restless, diet, ground, memory, yourEar, hearYou;
+    std::atomic<float> grainMs, grainHz, irregular, shape, level, toPitch, toPosition, toOnsets, toLevel, genes, song, body, space, decay, remains, weather, restless, diet, transform, ground, memory, yourEar, hearYou;
     std::atomic<int> youIn { -1 };               // the species you play in, or -1
     std::atomic<float> youX { 0 }, youY { 0 }, inputLevel { 0 };
     bool inputOpen = false;
@@ -1105,7 +1108,7 @@ private:
             setUsingNativeTitleBar (true);
             setContentOwned (new MainComponent (true, juce::Time::getMillisecondCounter()), true);
             setResizable (true, true);
-            setResizeLimits (1200, 780, 2600, 1800);
+            setResizeLimits (1260, 800, 2600, 1800);
             centreWithSize (getWidth(), getHeight());
             setVisible (true);
         }

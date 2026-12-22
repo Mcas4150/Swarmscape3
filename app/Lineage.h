@@ -32,6 +32,7 @@ public:
         shownSound = unit;
         title = p.nameOf (agent);
         rows.clear();
+        handedDown = {};
 
         const auto line = habitat->lineOf (unit->uid);
         int parent = which < SoundBank::maxUnits ? -(which + 1) : 0;
@@ -48,7 +49,8 @@ public:
             else if (step->eater > 0)
             {
                 r.what = (step->eaterIsYou ? juce::String ("You") : look::name (hunters, step->eater)) + " bit it out of " + singer;
-                r.detail = day + ", feeding around " + hertz (step->earHz) + (step->eater != a.id && rows.empty() ? ". Handed down since" : "");
+                r.detail = day + ", " + hertz (step->earHz) + (step->stomach.idle() ? juce::String() : ": " + inWords (step->stomach));
+                if (rows.empty() && step->eater != a.id) handedDown = step->eaterIsYou ? juce::String ("you") : look::name (hunters, step->eater);
             }
             else { r.what = (step->you ? juce::String ("You") : singer) + " left it on dying"; r.detail = day; }
             rows.push_back (r);
@@ -68,6 +70,16 @@ public:
         else if (! line.empty() && line.back()->you) { Row r; r.what = "You sang it"; r.detail = "The first of this line. Your own sound isn't kept"; r.species = line.back()->species; rows.push_back (r); }
         else if (line.empty() || ! line.back()->caught) { Row r; r.what = "Before that: not known"; r.detail = "From a moment saved without its history"; r.species = a.species; rows.push_back (r); }
         all.setVisible (true);
+    }
+
+    // What a stomach does, strongest first: "folds 60%, stretches 20%".
+    static juce::String inWords (const swarmscape::Stomach& s, bool present = false)
+    {
+        std::array<std::pair<float, const char*>, 3> does { std::pair { s.stretch, present ? "stretches" : "stretched" }, { s.fold, present ? "folds" : "folded" }, { s.shatter, present ? "shatters" : "shattered" } };
+        std::sort (does.begin(), does.end(), [] (const auto& a, const auto& b) { return a.first > b.first; });
+        juce::StringArray words;
+        for (const auto& [dose, what] : does) if (dose >= 0.05f) words.add (juce::String (what) + " " + juce::String (juce::roundToInt (100 * dose)) + "%");
+        return words.isEmpty() ? juce::String (present ? "only filters" : "only filtered") : words.joinIntoString (", ");
     }
 
     int numRows() const { return (int) rows.size(); }
@@ -111,7 +123,7 @@ public:
         g.setColour (look::dim);
         int bites = 0;
         for (const auto& row : rows) bites += row.step != nullptr && ! row.step->caught;
-        g.drawText (bites == 0 ? juce::String ("Sings it as it was recorded") : "Passed on " + juce::String (bites) + (bites == 1 ? " time" : " times") + ". Newest first; spectrum from 90 Hz to 16 kHz", r.removeFromTop (20), juce::Justification::centredLeft);
+        g.drawText (bites == 0 ? juce::String ("Sings it as it was recorded") : "Passed on " + juce::String (bites) + (bites == 1 ? " time" : " times") + (handedDown.isEmpty() ? juce::String (". Newest first; spectrum 90 Hz to 16 kHz") : ". Inherited, first bitten off by " + handedDown), r.removeFromTop (20), juce::Justification::centredLeft);
         r.removeFromTop (6);
 
         list = r;
@@ -182,7 +194,7 @@ private:
     int shownAgent = 0, sounding = -1;
     std::vector<Row> rows;
     std::vector<int> order; // which row each playing piece is
-    juce::String title;
+    juce::String title, handedDown;
     juce::Rectangle<float> list;
     float scroll = 0;
     juce::TextButton all { "Play the line" };

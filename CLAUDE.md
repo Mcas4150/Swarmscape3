@@ -17,7 +17,7 @@ modulation to blocks or ticks.
 ```bash
 cmake -G Ninja -B build -DCMAKE_BUILD_TYPE=Release     # JUCE from ~/Downloads/Software/JUCE, or -DJUCE_DIR=...
 cmake --build build -j 6
-ctest --test-dir build -j 4 --output-on-failure        # grain runs on its own: it measures CPU time
+ctest --test-dir build -j 4 --output-on-failure        # core and grain run on their own: they measure CPU time
 Swarmscape.app/Contents/MacOS/Swarmscape --snapshot /tmp/shot.png [folder of sounds]
 ```
 
@@ -32,6 +32,7 @@ Swarmscape.app/Contents/MacOS/Swarmscape --snapshot /tmp/shot.png [folder of sou
 - **Never build over a running app bundle**: macOS may kill the running copy. Build in a scratch folder, then copy.
 - `core/` has **no JUCE** and allocates nothing while running (it should run on an ESP32-S3 later). The app hands it finished `SoundUnit`s.
 - Every sound the app makes gets a `uid` from `Habitat::remember`; the engine reports the parent in `Relic::parent`. A sound without one breaks the Lineage tab.
+- Don't tie a way of processing sound to a species: species are tied to ranges, so it would fix each range's sound. Use genes.
 - `World::live` is for agents, `World::play` for the person who joined (`Agent::you`). You are never saved, never breed, and don't count when deciding whether a
   species is extinct.
 - Audio thread: no locks, files, allocation or printing. Threads talk through `Latest<Picture>`, `offer()` and `waitingRelic()` only.

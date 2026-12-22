@@ -13,7 +13,7 @@ struct Picture
     const Habitat* habitat = nullptr;
     swarmscape::WorldState world;
     double day = 0;
-    float ground = 0;  // the knob
+    float ground = 0, transform = 0; // the knobs
     float weather = 0; // the knob: how strongly it is felt
     float yearPhase = 0;
     struct Voice { float loudness = 0, band = 0, depth = 0; int listeningTo = -1; float octave = 9; bool holding = false; }; // octave: log2 of the Hz it sings at

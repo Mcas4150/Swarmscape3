@@ -1,5 +1,6 @@
 #pragma once
 #include "Look.h"
+#include "Lineage.h"
 #include "Picture.h"
 
 // What is inside the agents: one of them close up, or the three species as they evolve. Everything here is only read.
@@ -35,6 +36,9 @@ inline const std::array<Info, Agent::numGenes>& info()
         { "Body ring", "How long and clearly its body rings." },
         { "Ear", "The band it feeds in, from low to high. It lives on what its prey sings there." },
         { "Ear width", "A narrow ear gets more out of what fits it; a wide one hears more voices." },
+        { "Stretch", "Digestion: how much it draws out and smears what it bites off. Below a quarter: not at all." },
+        { "Fold", "Digestion: how much it bends the sound back on itself, which adds overtones. Below a quarter: not at all." },
+        { "Shatter", "Digestion: how finely it breaks the sound into scattered splinters. Below a quarter: not at all." },
     } };
     return all;
 }
@@ -134,7 +138,7 @@ public:
         const int neighbour = a.closest[Agent::kin];
         title (g, r, "SONG", picture.alive (neighbour) ? "white outline: " + picture.nameOf (neighbour) + ", " + juce::String (juce::roundToInt (100.0f * juce::jlimit (0.0f, 1.0f, 1.0f - a.song.distanceTo (picture.world.agents[(size_t) neighbour].song)))) + "% alike"
                                                        : juce::String ("no kin nearby to learn from"));
-        const auto staff = r.removeFromTop (48);
+        const auto staff = r.removeFromTop (44);
         g.setColour (look::raised.withAlpha (0.7f));
         g.fillRoundedRectangle (staff, 6);
         const auto* other = picture.alive (neighbour) ? &picture.world.agents[(size_t) neighbour].song : nullptr;
@@ -153,6 +157,9 @@ public:
         if (! a.you) fact (g, r, "Born with", sound (a.bornWith));
         if (! a.you) fact (g, r, "Moved", std::abs (a.tune) < 0.03f ? juce::String ("not at all, to be heard") : juce::String (std::abs (a.tune), 2) + (a.tune > 0 ? " octaves up" : " octaves down") + " to be heard, now " + juce::String (juce::roundToInt (100 * a.clarity)) + "% clear");
         fact (g, r, "Eats", look::name ((a.species + 1) % 3) + " voices around " + hz (bandHz (a.earBand())));
+        using swarmscape::Stomach;
+        fact (g, r, "Stomach", picture.transform <= 0 ? juce::String ("only filters: Transform is at 0")
+                                                      : LineageView::inWords ({ Stomach::dose (a.dna[Agent::stretch], picture.transform), Stomach::dose (a.dna[Agent::fold], picture.transform), Stomach::dose (a.dna[Agent::shatter], picture.transform) }, true));
         fact (g, r, "Eaten", a.bitten > 0.03f ? juce::String (juce::roundToInt (100 * a.bitten)) + "% hollowed out around " + hz (bandHz (a.bittenBand)) : juce::String ("not at the moment"));
         if (! a.you) fact (g, r, "Body", hz (body[0]) + ", " + hz (body[1]) + ", " + hz (body[2]));
         const auto here = picture.world.ground.at (a.position);
@@ -168,11 +175,11 @@ public:
         // ---- Genes ----
         title (g, r, "GENES", "mark: the average " + look::name (a.species));
         const auto mean = genes::means (picture)[(size_t) a.species];
-        const float height = juce::jlimit (9.0f, 17.0f, r.getHeight() / 9.0f);
+        const float height = juce::jlimit (9.0f, 17.0f, r.getHeight() / 10.0f);
         for (size_t k = 0; k < rows.size(); ++k)
         {
             const float w = r.getWidth() / 3.0f;
-            rows[k] = { r.getX() + w * (float) (k / 9), r.getY() + height * (float) (k % 9), w - 8.0f, height };
+            rows[k] = { r.getX() + w * (float) (k / 10), r.getY() + height * (float) (k % 10), w - 8.0f, height };
             bar (g, rows[k], genes::info()[k].name, a.dna[k], colour, mean[k], 72);
         }
     }
@@ -255,8 +262,8 @@ private:
 
     static void title (juce::Graphics& g, juce::Rectangle<float>& r, const juce::String& text, const juce::String& aside)
     {
-        r.removeFromTop (7);
-        const auto line = r.removeFromTop (18);
+        r.removeFromTop (5);
+        const auto line = r.removeFromTop (17);
         g.setFont (SwarmLook::font (12.0f, true));
         g.setColour (look::dim);
         g.drawText (text, line, juce::Justification::centredLeft);
