@@ -1,6 +1,7 @@
 #pragma once
 #include "../sound/SoundBank.h"
 #include "../sound/Hearing.h"
+#include "Ground.h"
 #include "Weather.h"
 
 // The ecosystem: three species of up to 48 agents. Species 0 hunts 1, 1 hunts 2, 2 hunts 0, and everyone eats sounds.
@@ -46,6 +47,7 @@ struct Agent
     float sipped = 0;                   // energy taken since its last mouthful of sound
     float bitten = 0, bittenBand = 8;   // how much of its voice is being eaten, and where
     Sky sky;                            // the weather where it is
+    bool you = false;                   // played by a person: it moves and sings as they do, but eats and is eaten like the rest
     int species = 0;
     std::array<float, numGenes> dna {}; // 0..1 each, passed on with small mutations
     Vec3 position, velocity;
@@ -108,6 +110,10 @@ struct WorldParams
     float diet = 0.0f;        // 0: they eat the recordings, and prey is killed by touch. 1: they live on each other's voices, and recordings only seed the world
     float weather = 0.0f;     // how strongly the weather is felt. 0: none
     float change = 0.5f;      // how quickly it moves and how often it comes
+    float memory = 180.0f;    // days until the ground has forgotten most of what it heard
+    int you = -1;             // the species you play in, or -1
+    float youX = 0, youY = 0; // where you want to be
+    float youEar = 0.5f;      // where you feed: 0 low, 1 high
     float song = 0.0f;        // 0: single calls. 1: whole phrases
     bool speciesReturn = true; // an extinct species comes back after 30 days
 };
@@ -131,6 +137,9 @@ struct WorldState
     int room = 32;
     int nextId = 0;
     Weather weather;
+    Ground ground;
+    int you = -1;             // your place among the agents, or -1
+    float youReturnIn = 0;    // days until you come back after dying
 };
 
 class World : public WorldState
@@ -153,6 +162,9 @@ public:
         ticks = 0;
         nextId = 0;
         weather = {};
+        ground = {};
+        you = -1;
+        youReturnIn = 0;
         // However many sounds there are, about the same number lie ripe at once: the ecology is balanced for that.
         ripe.fill (false);
         ripeNow = 0;
@@ -173,6 +185,8 @@ public:
         sight = usualSight * std::cbrt (16.0f / (float) room);
         growFood (p);
         if (ticks % 64 == 0) fadeRemains();
+        if (ticks % 100 == 0) ground.age (p.memory);
+        comeOrGo (p);
         if (p.weather > 0.0f) weather.tick (tickSeconds, p.change, yearPhase(), rng);
         for (size_t i = 0; i < agents.size(); ++i) agentsAt.set (i, agents[i].alive ? agents[i].position : nowhere);
         for (int s = 0; s < numSpecies; ++s) crowdOf[(size_t) s] = population (s);
@@ -181,7 +195,7 @@ public:
 
         for (int s = 0; s < numSpecies; ++s)
         {
-            if (population (s) > 0) { extinctFor[(size_t) s] = 0; continue; }
+            if (population (s) > (you >= 0 && agents[(size_t) you].species == s ? 1 : 0)) { extinctFor[(size_t) s] = 0; continue; }
             if (extinctFor[(size_t) s] <= 0) ++counters.extinctions;
             extinctFor[(size_t) s] += tickSeconds;
             if (p.speciesReturn && extinctFor[(size_t) s] > 30.0f) seedSpecies (s, std::max (2, 4 * room / 16));
@@ -214,9 +228,12 @@ public:
             ripeNow += ripe[(size_t) i];
         }
         ripeSince.fill (ticks);
+        you = -1; // you come back by yourself, not out of a file
+        youReturnIn = 0;
         for (int i = 0; i < numAgents; ++i)
         {
             auto& a = agents[(size_t) i];
+            if (a.you) a = {};
             a.species = i / perSpecies;
             if (! sounds.exists (a.sound)) a.sound = randomSoundFrom (a.species);
             if (a.alive && a.song.count < 1) a.song = newSong (a.species);
@@ -274,9 +291,13 @@ public:
         if (place < 0) return false;
         sounds.live[(size_t) place] = unit;
         liveSince[(size_t) place] = ++liveCount;
+        if (eater->you && eater->meals == 0) eater->sound = eater->meal = SoundBank::maxUnits + place; // you were born with no sound but your own
         eat (*eater, SoundBank::maxUnits + place, digestion);
         return true;
     }
+
+    // What came in from you since the last tick.
+    struct FromYou { float loud = 0, band = 8; bool began = false; } fromYou;
 
     SoundSet sounds;
 
@@ -493,6 +514,122 @@ private:
         for (size_t r = 0; r < distance.size(); ++r) a.closeness[r] = a.closest[r] < 0 ? 0.0f : std::max (0.0f, 1.0f - (agents[(size_t) a.closest[r]].position - a.position).length() / seen);
     }
 
+    // Feeding on a voice: only while it sounds, only as much as it fits the ear, and better from close by.
+    void feed (int index, int prey, float nearestPrey, float eagerly)
+    {
+        auto& a = agents[(size_t) index];
+        const float reach = 0.6f * sight;
+        if (prey >= 0 && nearestPrey < reach && a.health < 1.3f * fullHealth)
+        {
+            auto& b = agents[(size_t) prey];
+            const float strength = b.noise * a.fit (b) * (1.0f - nearestPrey / reach), sip = std::min (b.health, 40.0f * eagerly * strength * tickSeconds);
+            if (strength > 0.03f)
+            {
+                a.feedingOn = prey;
+                b.health -= sip;
+                a.health += 2.5f * sip;
+                a.sipped += sip;
+                b.bitten = std::min (1.0f, b.bitten + 6.0f * strength * tickSeconds);
+                b.bittenBand = a.earBand();
+                ground.add (b.position, a.earBand(), 3.0f * strength * tickSeconds);
+                if (! b.you) b.tune = std::clamp (b.tune + 0.25f * strength * tickSeconds * (b.band < a.earBand() ? -1.0f : 1.0f), -1.5f, 1.5f); // it tries to sing out of reach
+                const bool killed = b.health <= 0;
+                if (a.sipped > mouthful || killed) { a.sipped = 0; bite[(size_t) index] = prey; }
+                if (killed) { b.alive = false; b.fate = Agent::hunted; ++a.kills; ++counters.hunted; }
+            }
+        }
+    }
+
+    // You join, leave, die and return.
+    void comeOrGo (const WorldParams& p)
+    {
+        if (you >= 0 && ! agents[(size_t) you].alive) { you = -1; youReturnIn = 10.0f; }
+        if (you >= 0 && agents[(size_t) you].species != p.you) { agents[(size_t) you].alive = false; you = -1; }
+        youReturnIn = p.you < 0 ? 0.0f : std::max (0.0f, youReturnIn - tickSeconds);
+        if (p.you < 0 || you >= 0 || youReturnIn > 0.0f) return;
+        for (int i = (p.you + 1) * perSpecies - 1; i >= p.you * perSpecies; --i)
+        {
+            auto& a = agents[(size_t) i];
+            if (a.alive) continue; // if every place is taken, you wait for one
+            a = {};
+            a.alive = a.you = true;
+            a.id = ++nextId;
+            a.species = p.you;
+            a.dna.fill (0.5f);
+            a.position = Vec3 { p.youX, p.youY, 0 }.limited (0.9f);
+            a.health = fullHealth;
+            a.lifespan = 1.0e9f; // age won't take you, but hunger and hunters will
+            a.sound = a.meal = a.bornWith = randomSoundFrom (p.you);
+            a.song = draft = newSong (p.you);
+            draft.count = 0;
+            sinceNote = 0;
+            you = i;
+            return;
+        }
+    }
+
+    // One tick of you.
+    void play (int index, int prey, float nearestPrey, const WorldParams& p)
+    {
+        auto& a = agents[(size_t) index];
+        a.dna[Agent::ear] = std::clamp (p.youEar, 0.0f, 1.0f);
+        a.velocity = ((Vec3 { p.youX, p.youY, 0 }.limited (0.9f) - a.position) * 3.0f).limited (0.35f);
+        a.position += a.velocity * tickSeconds;
+        a.age += tickSeconds;
+        a.bitten -= a.bitten * tickSeconds / 1.5f;
+        a.courtship -= a.courtship * tickSeconds / 8.0f;
+        a.feedingOn = -1;
+        feed (index, prey, nearestPrey, std::max (0.5f, p.predation)); // whatever the others live on, you live on voices
+
+        a.band = fromYou.band;
+        a.noise = fromYou.loud * (0.4f + 0.6f * std::min (1.0f, a.health / fullHealth)); // the hungry are hard to hear
+        a.note = fromYou.loud > 0.05f ? 0 : -1;
+        if (a.noise > 0.05f) ground.add (a.position, a.band, 2.0f * a.noise * tickSeconds);
+
+        // Your notes become a phrase that your kin can learn. A pause ends it.
+        sinceNote += tickSeconds;
+        a.phase = std::min (0.99f, a.phase + tickSeconds / usualGap);
+        if (sinceNote > 1.2f && draft.count > 0)
+        {
+            if (draft.count > 1)
+            {
+                float middle = 0;
+                for (int i = 0; i < draft.count; ++i) middle += draft.notes[(size_t) i].pitch / (float) draft.count;
+                for (int i = 0; i < Song::maxNotes; ++i)
+                {
+                    a.song.notes[(size_t) i] = draft.notes[(size_t) (i % draft.count)];
+                    auto& pitch = a.song.notes[(size_t) i].pitch;
+                    pitch = std::clamp (pitch - middle, -0.8f, 0.8f);
+                }
+                a.song.count = draft.count;
+                a.song.beat = draft.beat;
+            }
+            draft.count = 0;
+        }
+        if (fromYou.began)
+        {
+            callAt[(size_t) index] = 0;
+            a.phase = 0;
+            a.courtship += 0.2f;
+            if (draft.count == 0) draft.beat = 0.2f;
+            else
+            {
+                draft.notes[(size_t) draft.count - 1].gap = std::clamp (sinceNote / draft.beat, 0.4f, 4.0f);
+                usualGap += 0.3f * (std::clamp (sinceNote, 0.1f, 4.0f) - usualGap);
+            }
+            if (draft.count < Song::maxNotes) draft.notes[(size_t) draft.count++] = { 2.0f, a.band / Hearing::bandsPerOctave, 0, 0.6f, std::max (0.5f, fromYou.loud) };
+            sinceNote = 0;
+        }
+        else if (draft.count > 0 && fromYou.loud > 0.2f && sinceNote < 0.4f)
+            draft.notes[(size_t) draft.count - 1].pitch += 0.1f * (a.band / Hearing::bandsPerOctave - draft.notes[(size_t) draft.count - 1].pitch); // its pitch becomes clear only after its beginning
+
+        a.health -= tickSeconds * p.hunger;
+        if (a.health <= 0) { a.alive = false; a.fate = Agent::starved; ++counters.starved; }
+    }
+
+    Song draft;               // the phrase you are in
+    float sinceNote = 0, usualGap = 1;
+
     void live (int index, const WorldParams& p)
     {
         auto& a = agents[(size_t) index];
@@ -502,12 +639,14 @@ private:
         const bool looking = (ticks + index) % p.attention == 0;
         if (looking && p.weather > 0.0f) a.sky = weather.at (a.position, std::min (1.0f, p.weather));
         else if (p.weather <= 0.0f) a.sky = {};
-        if (looking) lookAround (index, preySpecies, predatorSpecies, p.huntByEar, p.diet);
+        if (looking) lookAround (index, preySpecies, predatorSpecies, a.you ? 0.0f : p.huntByEar, a.you ? 1.0f : p.diet);
         const auto& [centre, heading, apart, flee, pull, kin] = a.seen;
 
         int prey = a.closest[Agent::prey];
         if (prey >= 0 && ! agents[(size_t) prey].alive) prey = a.closest[Agent::prey] = -1;
         const float nearestPrey = prey >= 0 ? (agents[(size_t) prey].position - a.position).length() : 2.0f;
+
+        if (a.you) { play (index, prey, nearestPrey, p); return; }
 
         // Agents take turns looking for food (every sixteenth tick each, or when theirs is gone): it is the longest search in the world.
         int& nearestFood = foodTarget[(size_t) index];
@@ -561,7 +700,7 @@ private:
                                                  a.closest[Agent::predator] >= 0 ? 1.2f * p.predation * gene (Agent::fleeing) : 0.0f, nearestFood >= 0 ? 1.6f * appetite * gene (Agent::foraging) : 0.0f };
             a.doing = (Agent::Doing) (std::max_element (weights.begin(), weights.end()) - weights.begin());
             const auto& voice = sounds[a.sound];
-            a.band = Hearing::bandOf (std::log2 (voice.pool == a.species ? voice.hz : sounds.bank.niche[(size_t) a.species]) + a.tune);
+            a.band = Hearing::bandOf (std::log2 (voice.pool == a.species && voice.generation == 0 ? voice.hz : sounds.bank.niche[(size_t) a.species]) + a.tune);
             a.eagerness = std::exp2 (2.0f * a.dna[Agent::calling] - 1.0f);
         }
         a.velocity += (a.goal - a.velocity) * (3.0f * tickSeconds);
@@ -587,26 +726,7 @@ private:
                 const float light = 0.5f * (float) room / (float) std::max (1, crowdOf[(size_t) a.species]) * bloomPerDay() / 1.85f;
                 a.health += p.diet * p.food * std::min (1.6f, light) * tickSeconds;
             }
-            // Feeding on a voice: only while it sounds, only as much as it fits the ear, and better from close by.
-            const float reach = 0.6f * sight;
-            if (prey >= 0 && nearestPrey < reach && a.health < 1.3f * fullHealth)
-            {
-                auto& b = agents[(size_t) prey];
-                const float strength = b.noise * a.fit (b) * (1.0f - nearestPrey / reach), sip = std::min (b.health, 40.0f * p.diet * p.predation * strength * tickSeconds);
-                if (strength > 0.03f)
-                {
-                    a.feedingOn = prey;
-                    b.health -= sip;
-                    a.health += 2.5f * sip;
-                    a.sipped += sip;
-                    b.bitten = std::min (1.0f, b.bitten + 6.0f * strength * tickSeconds);
-                    b.bittenBand = a.earBand();
-                    b.tune = std::clamp (b.tune + 0.25f * strength * tickSeconds * (b.band < a.earBand() ? -1.0f : 1.0f), -1.5f, 1.5f); // it tries to sing out of reach
-                    const bool killed = b.health <= 0;
-                    if (a.sipped > mouthful || killed) { a.sipped = 0; bite[(size_t) index] = prey; }
-                    if (killed) { b.alive = false; b.fate = Agent::hunted; ++a.kills; ++counters.hunted; }
-                }
-            }
+            feed (index, prey, nearestPrey, p.diet * p.predation);
         }
         if (p.diet < 1.0f && prey >= 0 && agents[(size_t) prey].alive && nearestPrey < touch && a.health < 1.3f * fullHealth)
         {
@@ -635,6 +755,7 @@ private:
             a.sung = note;
             callAt[(size_t) index] = std::clamp (when, 0.0f, 1.0f);
             a.noise = std::max (a.noise, p.song > 0 ? a.song.notes[(size_t) note].loud : 1.0f);
+            ground.add (a.position, a.band + Hearing::bandsPerOctave * std::min (1.0f, p.song) * a.song.notes[(size_t) note].pitch, a.noise);
         };
         const int notes = 1 + (int) std::lround (std::min (1.0f, p.song) * (float) (a.song.count - 1));
         if (a.note >= 0) // in the middle of a phrase the clock stands still

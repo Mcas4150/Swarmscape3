@@ -4,7 +4,7 @@ An ecosystem you listen to, successor to BoidGran and the 2023 Swarmscape. Calle
 
 Three species live on **each other's voices**. Each agent has an ear, a band it feeds in, and draws its energy from what its prey sings there. It takes
 a real piece of that sound, digests it and sings it on, until its own hunters bite it out again. Your recordings only seed the world; from there the
-spectrum evolves by itself. Agents flock, breed, sing in dialects, dodge the ears that eat them, leave their sound when they die, and live through
+spectrum evolves by itself. Agents flock, breed, sing in dialects, dodge the ears that eat them, mark the ground they sing on, leave their sound when they die, and live through
 seasons and weather.
 
 Every agent is a grain stream computed sample by sample, with sub-sample timing and audio-rate modulation between agents.
@@ -22,6 +22,7 @@ one is ready, and the folder is loaded again next time. Your files are only read
 
 - **Sound** starts it. **Listen** opens the microphone (use headphones). **Record** writes a WAV to `~/Music/Swarmscape`.
 - Click an agent to see what it is doing and why, its song and its genes, and to hear it alone. The Species tab shows evolution.
+- **Join** makes you one of them: your voice or instrument can be hunted, bitten and sung back. Drag yourself around, and use headphones.
 - **Patches** set the knobs of the living world, at once or gliding. **Moments** bring back a whole world. Both are in the patch menu; Save makes either.
 
 ## Build and run (macOS)
@@ -38,4 +39,4 @@ JUCE is taken from `~/Downloads/Software/JUCE`; pass `-DJUCE_DIR=...` to use ano
 
 - `core/`: the ecosystem, in plain C++ without JUCE. `agents/` the rules of life and weather, `sound/` the sounds and voices, `WorldEngine.h` both together.
 - `app/`: the window (`Main.cpp`, `Views.h`, `Inspector.h`, `Look.h`), folders (`Habitat.h`), patches and moments, the microphone (`Gatherer.h`), recording.
-- `tests/`: seven small programs. `app/MayLeonardMain.cpp` is the parked two-equation instrument.
+- `tests/`: eight small programs. `app/MayLeonardMain.cpp` is the parked two-equation instrument.

@@ -7,6 +7,7 @@
 #include "sound/GrainVoice.h"
 #include "sound/Hearing.h"
 #include "sound/Place.h"
+#include "sound/YourVoice.h"
 
 // Runs the world from the audio clock and gives every agent a grain stream.
 // Every sample, each agent hears the latest sample of one other agent and is modulated by it: who that is (nearest, kin, prey, predator, or
@@ -32,6 +33,8 @@ struct WorldEngineParams
     int solo = -1;                // hear only this agent; the others live on as before
     float body = 0.5f;            // how much of each voice comes through its body's resonances
     float space = 0.3f;           // how much of the place is heard around the agents
+    float ground = 0.0f;          // how strongly the memory of a place colours the voices in it
+    float hearYou = 0.0f;         // how much of your own voice comes back out of the speakers
     float decay = 2.0f;           // seconds until it falls silent
 
     // Modulation between agents, all at audio rate.
@@ -55,14 +58,17 @@ public:
         sampleRate = (float) newSampleRate;
         hearing.prepare (sampleRate);
         place.prepare (sampleRate);
+        yours.prepare (sampleRate);
         for (auto& v : voices) { v.steps = {}; v.bodySize = -1; v.recorded = 0; }
         memory.assign ((size_t) (World::numAgents * memorySize), 0.0f);
     }
 
     static constexpr float maxTimeSpeed = 400.0f, maxGrainHz = 8000.0f;
 
-    void processSample (const WorldEngineParams& p, float& left, float& right)
+    // input: your voice, if you play along.
+    void processSample (const WorldEngineParams& p, float& left, float& right, float input = 0.0f)
     {
+        yourSample = p.world.you >= 0 ? yours.next (input) : 0.0f;
         const float ticksPerSample = std::min (1.0f, p.timeSpeed / (World::tickSeconds * sampleRate));
         clock += ticksPerSample;
         if (clock >= 1.0f)
@@ -110,7 +116,7 @@ public:
     // SoundUnit of it and offers that back. Null if there is nothing to collect.
     // The same way, an agent gets the mouthful it took of another's voice.
     static constexpr int memorySize = 1 << 16; // samples
-    struct Relic { std::vector<float> samples; int length = 0, id = 0, species = 0, generation = 1, eater = 0; float earHz = 0; bool fromRoom = false; Vec3 position; float sampleRate = 48000; };
+    struct Relic { std::vector<float> samples; int length = 0, id = 0, species = 0, generation = 1, eater = 0; float earHz = 0; bool fromRoom = false, you = false; Vec3 position; float sampleRate = 48000; };
     const Relic* waitingRelic() const { return relicReady.load (std::memory_order_acquire) ? &relic : nullptr; }
     void relicTaken() { relicReady.store (false, std::memory_order_release); }
     float linkDepth (int agent) const { return voices[(size_t) agent].linkDepth; }
@@ -147,6 +153,9 @@ private:
         int onsetFor = -1;
         Song::Note note, nextNote;             // the one sounding, and the one about to
         Body body;
+        Body ground;                           // the resonances of the place it stands in
+        std::array<float, 3> groundHz { 440, 440, 440 };
+        float groundMix = 0, wantGround = 0;
         Ear eaten;                             // the band that is being bitten out of it
         float biteDepth = 0, wantBite = 0;
         float bodySize = -1, bodyShape = 0, bodyRing = 0;
@@ -166,6 +175,7 @@ private:
         w.niche = std::min (1.0f, p.findGap);
         w.attention = p.timeSpeed > 100.0f ? 8 : 4;
         if (offered.load (std::memory_order_relaxed) != nullptr) { const auto* unit = offered.exchange (nullptr); unit->eater > 0 ? world.addVoice (unit, p.world.digestion) : world.addLive (unit); }
+        if (w.you >= 0) world.fromYou = { yours.loudness(), yours.band(), yours.hasBegun() };
         world.tick (w);
 
         // Dense clouds share a fixed number of grains: a few overlapping grains fewer per agent can't be heard among many agents, but cost as much.
@@ -197,6 +207,7 @@ private:
         if (! sameLink && v.linkDepth < 0.01f) v.link = v.wantLink;
 
         const float baseOnsets = p.grainHz * v.onsetGene / sampleRate;
+        if (a.you && a.alive) { renderYou (index, p, baseOnsets, l, r); return; }
         if (v.callIn >= 0.0f)
         {
             if (v.callIn < 1.0f)
@@ -212,7 +223,7 @@ private:
         const bool calling = v.alive && v.envelope > 0.003f;
         const bool sounding = calling || v.grains.sounding();
         if (sounding) v.ringing = (int) (0.25f * sampleRate);
-        else if (--v.ringing <= 0) { if (v.ringing == 0) v.body.rest(); v.ringing = -1; v.out = 0; return; } // the body has rung out
+        else if (--v.ringing <= 0) { if (v.ringing == 0) { v.body.rest(); v.ground.rest(); } v.ringing = -1; v.out = 0; return; } // the body has rung out
         v.envelope *= v.decay;
 
         const float m = v.link >= 0 ? v.linkDepth * heard[(size_t) v.link] : 0.0f;
@@ -228,6 +239,7 @@ private:
             v.biteDepth += 0.0005f * (v.wantBite - v.biteDepth);
             s -= v.biteDepth * v.eaten.next (s);
         }
+        s = colour (v, s, sounding);
         remember (index, v, s);
         v.dull += v.air * (s - v.dull); // the air between us and far agents takes the top
         v.out = std::clamp (v.dull, -1.5f, 1.5f);
@@ -243,6 +255,51 @@ private:
         farL += left * send;
         farR += right * send;
         chorus[(size_t) a.species] += v.out * v.gain;
+    }
+
+    // The place an agent stands in rings along with it.
+    static float colour (Voice& v, float s, bool sounding)
+    {
+        v.groundMix += 0.0002f * (v.wantGround - v.groundMix);
+        return v.groundMix > 0.003f ? v.ground.sing (s, v.groundMix, sounding) : s;
+    }
+
+    // You: your own sound, bitten and coloured like any other, with grains of what you have eaten sounding along whenever you do.
+    // The others hear all of it. The speakers get the grains, and as much of the rest as Hear you says.
+    void renderYou (int index, const WorldEngineParams& p, float baseOnsets, float& l, float& r)
+    {
+        auto& v = voices[(size_t) index];
+        const auto& a = world.agents[(size_t) index];
+        const float vigour = 0.3f + 0.7f * std::min (1.0f, a.health / World::fullHealth);
+        v.envelope = yours.loudness();
+        v.callIn = -1;
+        float s = vigour * yourSample;
+        if (v.biteDepth > 0.002f || v.wantBite > 0.0f)
+        {
+            v.biteDepth += 0.0005f * (v.wantBite - v.biteDepth);
+            s -= v.biteDepth * v.eaten.next (s);
+        }
+        s = colour (v, s, v.envelope > 0.003f);
+
+        const float m = v.link >= 0 ? v.linkDepth * heard[(size_t) v.link] : 0.0f;
+        const float onsets = a.meals > 0 && v.envelope > 0.01f ? std::min (baseOnsets, maxGrainHz / sampleRate) : 0.0f;
+        const GrainModulation mod { octaves (p.neighbourToPitch * m), p.neighbourToPosition * 0.001f * SoundBank::sampleRate * m };
+        const float eaten = v.grains.process (onsets, p.irregular, mod, rng, [&] { return makeGrain (a, v, p, onsets); });
+
+        remember (index, v, s + eaten);
+        v.out = std::clamp (s + eaten, -1.5f, 1.5f);
+        v.gain += 0.001f * (v.wantGain - v.gain);
+        v.panL += v.moveSpeed * (v.wantL - v.panL);
+        v.panR += v.moveSpeed * (v.wantR - v.panR);
+        v.shown += 0.001f * ((p.solo < 0 || p.solo == index ? 1.0f : 0.0f) - v.shown);
+        hearYou += 0.001f * (p.hearYou - hearYou);
+        everyone += v.out * v.gain * (v.panL + v.panR);
+        const float audible = v.shown * v.gain * std::clamp (eaten + hearYou * s, -1.5f, 1.5f), send = p.space * v.farness;
+        l += audible * v.panL;
+        r += audible * v.panR;
+        farL += audible * v.panL * send;
+        farR += audible * v.panR * send;
+        chorus[(size_t) a.species] += v.out * v.gain; // the display shows you whether or not the speakers do
     }
 
     // 2 to the power x, within 0.02% (a third of a cent): this runs twice per agent per sample.
@@ -262,7 +319,7 @@ private:
     void leave (const Agent& a, int index, const WorldEngineParams& p)
     {
         const auto& v = voices[(size_t) index];
-        if (sinceRelic < 0.3f * sampleRate || rng.next() >= p.remains) return;
+        if (a.fate == Agent::living || sinceRelic < 0.3f * sampleRate || rng.next() >= p.remains) return;
         write (a, v, index, 1.4f);
     }
 
@@ -281,7 +338,8 @@ private:
         relic.generation = generation;
         relic.eater = eater != nullptr ? eater->id : 0;
         relic.earHz = eater != nullptr ? Hearing::lowest * std::exp2 (eater->earBand() / Hearing::bandsPerOctave) : 0.0f;
-        relic.fromRoom = sung.fromRoom || (a.digestion > 0.0f && eaten.fromRoom);
+        relic.you = a.you;
+        relic.fromRoom = a.you || sung.fromRoom || (a.digestion > 0.0f && eaten.fromRoom);
         relic.position = a.position.limited (0.92f);
         relic.sampleRate = sampleRate;
         relicReady.store (true, std::memory_order_release);
@@ -296,8 +354,9 @@ private:
         const float gene = a.dna[Agent::pitch];
         if (step.sound != &unit || step.gene < gene || step.gene > gene)
         {
-            // Its own family sounds natural; a foreign sound is brought into its range by whole octaves.
-            const float rate = unit.pool == a.species ? std::exp2 (0.25f * (gene - 0.5f)) : nicheRate (bank.niche[(size_t) a.species], gene, unit.hz);
+            // A recording of its own family sounds natural. Everything else, and whatever has been through another's voice, is brought into its range by
+            // whole octaves: otherwise voices creep up from bite to bite until nobody can hear them.
+            const float rate = unit.pool == a.species && unit.generation == 0 ? std::exp2 (0.25f * (gene - 0.5f)) : nicheRate (bank.niche[(size_t) a.species], gene, unit.hz);
             step = { &unit, gene, rate * SoundBank::sampleRate / sampleRate };
             if (! meal) v.octave = std::log2 (unit.hz * rate);
         }
@@ -338,7 +397,7 @@ private:
 
         // Unless something is happening, every fourth tick (every sixteenth in a very fast world) is enough for all of this.
         const float at = world.callAt[(size_t) index];
-        if (at < 0.0f && v.waiting <= 0.0f && v.idle < (p.timeSpeed > 100.0f ? 15 : 3) && v.bodySize >= 0.0f) { ++v.idle; return; }
+        if (at < 0.0f && v.waiting <= 0.0f && ! a.you && v.idle < (p.timeSpeed > 100.0f ? 15 : 3) && v.bodySize >= 0.0f) { ++v.idle; return; }
         const float since = World::tickSeconds * (float) (v.idle + 1);
         v.idle = 0;
 
@@ -353,6 +412,15 @@ private:
 
         v.wantBite = a.bitten > 0.02f ? 0.9f * std::min (1.0f, 2.0f * a.bitten) : 0.0f;
         if (v.wantBite > 0.0f) v.eaten.tune (Hearing::lowest * std::exp2 (a.bittenBand / Hearing::bandsPerOctave), sampleRate);
+
+        v.wantGround = 0;
+        if (p.ground > 0.0f)
+            if (const auto here = world.ground.at (a.position); here.strength > 0.01f)
+            {
+                v.wantGround = 0.85f * p.ground * here.strength;
+                for (size_t i = 0; i < here.hz.size(); ++i) v.groundHz[i] += (v.groundMix < 0.01f ? 1.0f : 0.2f) * (here.hz[i] - v.groundHz[i]); // glides as it walks
+                v.ground.tune (v.groundHz, 9.0f, sampleRate);
+            }
 
         // ---- Who it is wired to, and how much it feels. ----
         const int relation = p.listenTo < Agent::numRelations ? p.listenTo : std::min (3, (int) (4.0f * a.dna[Agent::listensTo]));
@@ -379,7 +447,7 @@ private:
             return std::min (1.0f, hearing.crowding (b) + (a.sky.rain > 0.0f ? a.sky.rain * std::exp (-off * off) : 0.0f));
         };
         const float crowded = crowding (band);
-        if (v.envelope < 0.05f)
+        if (v.envelope < 0.05f && ! a.you)
         {
             a.clarity += 0.5f * since * (1.0f - crowded - a.clarity);
             if (p.findGap > 0.0f)
@@ -405,6 +473,8 @@ private:
         const float busy = 1.6f / std::sqrt (std::sqrt (std::max (1.0f, p.timeSpeed))); // fast life calls without pause: keep the loudness level
         const float many = std::sqrt (16.0f / (float) std::clamp (p.world.room, 1, World::perSpecies)); // a fuller world must not be a louder one
         v.wantGain = many * busy * v.balance * distance * (1.0f - 0.7f * std::min (1.0f, a.age / a.lifespan));
+
+        if (a.you) return; // you call when you like
 
         // ---- Calling, or giving way until its band is free (but never for long). ----
         const bool blocked = p.giveWay > 0.0f && a.sung == 0 && crowded > 1.0f - 0.9f * p.giveWay && v.envelope < 0.05f;
@@ -435,6 +505,8 @@ private:
     Random rng;
     Hearing hearing;
     Place place;
+    YourVoice yours;
+    float yourSample = 0, hearYou = 0;
     float farL = 0, farR = 0, everyone = 0, sinceRelic = 0;
     std::vector<float> memory = std::vector<float> ((size_t) World::numAgents * (size_t) memorySize);
     Relic relic = [] { Relic r; r.samples.resize ((size_t) memorySize); return r; }();

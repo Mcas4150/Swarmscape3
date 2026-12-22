@@ -86,7 +86,7 @@ public:
         if (a.alive && a.id == id) { last = a; return; }
         // Dead. Its record stays until its place is taken by another.
         const auto fate = a.id == id ? a.fate : Agent::living;
-        farewell = look::name (last.species, id) + (fate == Agent::starved ? " starved" : fate == Agent::hunted ? " was hunted down" : fate == Agent::oldAge ? " died of old age" : " died") + ", "
+        farewell = (last.you ? juce::String ("You") : look::name (last.species, id)) + (fate == Agent::starved ? " starved" : fate == Agent::hunted ? last.you ? " were hunted down" : " was hunted down" : fate == Agent::oldAge ? " died of old age" : last.you ? " left" : " died") + ", "
                  + juce::String ((int) last.age) + " days old, after " + juce::String (last.meals) + " meals, " + juce::String (last.kills) + " kills and " + juce::String (last.children) + " children.";
         choose (-1, p, farewell);
     }
@@ -94,7 +94,7 @@ public:
     juce::String getTooltip() override
     {
         const auto at = getMouseXYRelative().toFloat();
-        for (size_t g = 0; g < rows.size(); ++g) if (chosen >= 0 && rows[g].contains (at)) return genes::info()[g].tip;
+        for (size_t g = 0; g < rows.size(); ++g) if (chosen >= 0 && ! picture.world.agents[(size_t) chosen].you && rows[g].contains (at)) return genes::info()[g].tip;
         return {};
     }
 
@@ -134,7 +134,7 @@ public:
         const int neighbour = a.closest[Agent::kin];
         title (g, r, "SONG", picture.alive (neighbour) ? "white outline: " + picture.nameOf (neighbour) + ", " + juce::String (juce::roundToInt (100.0f * juce::jlimit (0.0f, 1.0f, 1.0f - a.song.distanceTo (picture.world.agents[(size_t) neighbour].song)))) + "% alike"
                                                        : juce::String ("no kin nearby to learn from"));
-        const auto staff = r.removeFromTop (64);
+        const auto staff = r.removeFromTop (48);
         g.setColour (look::raised.withAlpha (0.7f));
         g.fillRoundedRectangle (staff, 6);
         const auto* other = picture.alive (neighbour) ? &picture.world.agents[(size_t) neighbour].song : nullptr;
@@ -146,21 +146,24 @@ public:
         title (g, r, "VOICE", {});
         g.setFont (SwarmLook::font (12.5f));
         const auto hz = [] (float f) { return f < 1000 ? juce::String (juce::roundToInt (f)) + " Hz" : juce::String (f / 1000, 1) + " kHz"; };
-        const auto body = swarmscape::Body::resonances (swarmscape::WorldEngine::bodyHz (picture.habitat->bank->niche[(size_t) a.species], a.dna[Agent::bodySize]), a.dna[Agent::bodyShape]);
-        fact (g, r, "Sings", sound (a.sound) + " at " + hz (std::exp2 (v.octave)));
-        fact (g, r, "Digesting", a.digestion > 0.001f ? sound (a.meal) + ", " + juce::String (juce::roundToInt (100 * a.digestion)) + "% of its voice so far" : juce::String ("nothing new"));
-        fact (g, r, "Born with", sound (a.bornWith));
-        fact (g, r, "Moved", std::abs (a.tune) < 0.03f ? juce::String ("not at all, to be heard") : juce::String (std::abs (a.tune), 2) + (a.tune > 0 ? " octaves up" : " octaves down") + " to be heard, now " + juce::String (juce::roundToInt (100 * a.clarity)) + "% clear");
         const auto bandHz = [] (float b) { return swarmscape::Hearing::lowest * std::exp2 (b / swarmscape::Hearing::bandsPerOctave); };
+        const auto body = swarmscape::Body::resonances (swarmscape::WorldEngine::bodyHz (picture.habitat->bank->niche[(size_t) a.species], a.dna[Agent::bodySize]), a.dna[Agent::bodyShape]);
+        fact (g, r, "Sings", a.you ? "your input" + (a.meals > 0 ? ", with " + sound (a.sound) : juce::String()) + " at " + hz (bandHz (a.band)) : sound (a.sound) + " at " + hz (std::exp2 (v.octave)));
+        fact (g, r, "Digesting", a.digestion > 0.001f ? sound (a.meal) + ", " + juce::String (juce::roundToInt (100 * a.digestion)) + "% of its voice so far" : juce::String ("nothing new"));
+        if (! a.you) fact (g, r, "Born with", sound (a.bornWith));
+        if (! a.you) fact (g, r, "Moved", std::abs (a.tune) < 0.03f ? juce::String ("not at all, to be heard") : juce::String (std::abs (a.tune), 2) + (a.tune > 0 ? " octaves up" : " octaves down") + " to be heard, now " + juce::String (juce::roundToInt (100 * a.clarity)) + "% clear");
         fact (g, r, "Eats", look::name ((a.species + 1) % 3) + " voices around " + hz (bandHz (a.earBand())));
         fact (g, r, "Eaten", a.bitten > 0.03f ? juce::String (juce::roundToInt (100 * a.bitten)) + "% hollowed out around " + hz (bandHz (a.bittenBand)) : juce::String ("not at the moment"));
-        fact (g, r, "Body", hz (body[0]) + ", " + hz (body[1]) + ", " + hz (body[2]));
+        if (! a.you) fact (g, r, "Body", hz (body[0]) + ", " + hz (body[1]) + ", " + hz (body[2]));
+        const auto here = picture.world.ground.at (a.position);
+        fact (g, r, "Ground", here.strength < 0.03f || picture.ground <= 0 ? juce::String ("no character here") : "rings at " + hz (here.hz[0]) + ", " + hz (here.hz[1]) + ", " + hz (here.hz[2]) + ", " + juce::String (juce::roundToInt (100 * here.strength)) + "%");
         fact (g, r, "Bent by", picture.alive (v.listeningTo) ? picture.nameOf (v.listeningTo) + ", " + juce::String (juce::roundToInt (100 * juce::jlimit (0.0f, 1.0f, v.depth))) + "% close" : juce::String ("nobody near"));
 
         // ---- Life ----
         title (g, r, "LIFE", {});
-        fact (g, r, "Line", (a.parent > 0 ? "child of " + look::name (a.species, a.parent) + ", generation " + juce::String (a.generation + 1) : juce::String ("first of its line")));
-        fact (g, r, "So far", juce::String (a.meals) + " meals, " + juce::String (a.kills) + " kills, " + juce::String (a.children) + (a.children == 1 ? " child" : " children"));
+        if (! a.you) fact (g, r, "Line", (a.parent > 0 ? "child of " + look::name (a.species, a.parent) + ", generation " + juce::String (a.generation + 1) : juce::String ("first of its line")));
+        fact (g, r, "So far", juce::String (a.meals) + " meals, " + juce::String (a.kills) + " kills" + (a.you ? juce::String() : ", " + juce::String (a.children) + (a.children == 1 ? " child" : " children")));
+        if (a.you) return; // your genes are your own business
 
         // ---- Genes ----
         title (g, r, "GENES", "mark: the average " + look::name (a.species));
@@ -188,6 +191,13 @@ private:
         const int food = picture.world.foodTarget[(size_t) chosen];
         juce::String s;
         if (picture.alive (a.feedingOn)) s << "Feeding on the voice of " << picture.nameOf (a.feedingOn) << ".";
+        else if (a.you)
+        {
+            const int prey = a.closest[Agent::prey];
+            s << (! picture.alive (prey) ? "Nobody you can eat is near. Drag yourself towards " + look::name ((a.species + 1) % 3) + "."
+                  : a.fit (picture.world.agents[(size_t) prey]) < 0.2f ? picture.nameOf (prey) + " is near, but doesn't sing where you listen. Turn Your ear." : "Close to " + picture.nameOf (prey) + ", waiting for it to sing.");
+            if (a.health < 30) s << " You are starving, and hard to hear.";
+        }
         else switch (a.doing)
         {
             case Agent::flocking:   s << "Keeping with its flock of " << a.seen.kin + 1 << "."; break;
@@ -199,6 +209,8 @@ private:
         }
         if (v.holding)        s << " Holding its call: its band is busy.";
         else if (a.note >= 0) s << " Singing.";
+        if (a.bitten > 0.05f && a.you) s << " Something is eating your voice.";
+        if (a.you) return s + (a.sky.fog > 0.05f ? " In fog: you hear less far." : "");
         const auto& sky = a.sky;
         juce::StringArray in;
         if (sky.wind > 0.05f) in.add ("wind: its grains scatter");
@@ -254,7 +266,7 @@ private:
 
     static void fact (juce::Graphics& g, juce::Rectangle<float>& r, const juce::String& what, const juce::String& text)
     {
-        auto line = r.removeFromTop (16);
+        auto line = r.removeFromTop (15);
         g.setFont (SwarmLook::font (12.5f));
         g.setColour (look::dim);
         g.drawText (what, line.removeFromLeft (68), juce::Justification::centredLeft);

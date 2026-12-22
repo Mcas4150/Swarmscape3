@@ -61,7 +61,7 @@ public:
         {
             swarmscape::SoundUnit unit;
             unit.samples = resampled (relic->samples.data(), relic->length, relic->sampleRate);
-            unit.name = (relic->eater > 0 ? "a piece of " : "remains of ") + look::name (relic->species, relic->id).toStdString();
+            unit.name = (relic->eater > 0 ? "a piece of " : "remains of ") + (relic->you ? std::string ("you") : look::name (relic->species, relic->id).toStdString());
             unit.eater = relic->eater;
             if (relic->eater > 0) swarmscape::Ear::taste (unit.samples, relic->earHz, swarmscape::SoundBank::sampleRate);
             unit.generation = relic->generation;

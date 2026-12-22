@@ -25,7 +25,25 @@ public:
         return nearest;
     }
 
-    void mouseDown (const juce::MouseEvent& e) override { if (onChoose) onChoose (agentAt (e.position)); }
+    std::function<void (float, float)> onWalk; // where you want to go, if you are in the world
+    juce::Point<float> goal;                   // the same, for the picture
+
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        const int who = agentAt (e.position);
+        walking = picture.alive (picture.world.you) && who == picture.world.you;
+        if (onChoose) onChoose (who);
+    }
+    void mouseDrag (const juce::MouseEvent& e) override { if (walking) walkTo (e.position); }
+    void mouseUp (const juce::MouseEvent&) override { walking = false; }
+    void mouseDoubleClick (const juce::MouseEvent& e) override { if (picture.alive (picture.world.you)) walkTo (e.position); }
+
+    void walkTo (juce::Point<float> at)
+    {
+        const auto from = (at - open.toFloat().getCentre()) / scale();
+        const auto to = swarmscape::Vec3 { from.x, -from.y, 0 }.limited (0.9f);
+        if (onWalk) onWalk (to.x, to.y);
+    }
 
     // Hovering over a sound names the recording it came from.
     juce::String getTooltip() override
@@ -38,7 +56,15 @@ public:
         for (int i = 0; i < SoundSet::maxEdible; ++i)
             if (const auto* u = picture.unit (i))
                 if (const float d = place (u->position).getDistanceFrom (mouse); d < best) { best = d; nearest = u; }
-        if (nearest == nullptr) return {};
+        if (nearest == nullptr)
+        {
+            const auto from = (mouse - open.toFloat().getCentre()) / scale();
+            const auto here = picture.world.ground.at ({ from.x, -from.y, 0 });
+            if (picture.ground <= 0.0f || here.strength < 0.05f || from.getDistanceFromOrigin() > 1.0f) return {};
+            juce::StringArray hz;
+            for (float f : here.hz) hz.addIfNotAlreadyThere (juce::String (juce::roundToInt (f)));
+            return "The ground here remembers " + hz.joinIntoString (", ") + " Hz (" + juce::String (juce::roundToInt (100 * here.strength)) + "% of what it can hold)";
+        }
         return juce::String (nearest->name.empty() ? "built-in" : nearest->name) + "  " + juce::String (juce::roundToInt (nearest->hz)) + " Hz, "
              + juce::String ((float) nearest->samples.size() / SoundBank::sampleRate, 2) + " s";
     }
@@ -83,6 +109,7 @@ public:
         if (land.needs (picture.habitat, getLocalBounds()))
             land.make (picture.habitat, getLocalBounds(), *picture.habitat->bank, middle, scale());
         land.draw (g);
+        drawGround (g);
 
         for (int i = 0; i < SoundSet::maxEdible; ++i)
         {
@@ -183,6 +210,17 @@ public:
             }
             g.setColour (species.withAlpha (strength));
             g.drawEllipse (circle (at, radius), 1.6f);
+            if (a.you)
+            {
+                g.setColour (look::text);
+                g.drawEllipse (circle (at, radius + 3.0f), 2.5f);
+                if ((int) i != chosen)
+                {
+                    g.setFont (SwarmLook::font (13.0f, true));
+                    g.drawText ("You", juce::Rectangle<float> (60, 16).withCentre (at.translated (0, -radius - 14.0f)), juce::Justification::centred);
+                }
+                if (const auto to = place ({ goal.x, goal.y, 0 }); to.getDistanceFrom (at) > 14.0f) g.fillEllipse (circle (to, 3.0f));
+            }
             if ((int) i == chosen)
             {
                 g.setColour (look::text);
@@ -203,6 +241,52 @@ private:
     float scale() const { return juce::jmin ((float) open.getWidth() / 2.1f, (float) open.getHeight() / 2.1f); }
     juce::Point<float> place (swarmscape::Vec3 v) const { return open.toFloat().getCentre().translated (v.x * scale(), -v.y * scale()); }
 
+    // What the ground remembers: red for low through green to blue for high, stronger where more has been sung. Blended into one soft glow, and
+    // made only a few times a second: the ground changes slowly.
+    void drawGround (juce::Graphics& g)
+    {
+        if (picture.ground <= 0.0f) return;
+        if (groundAge++ % 10 == 0)
+        {
+            constexpr int side = swarmscape::Ground::side, fine = 72;
+            struct Tint { float r = 0, g = 0, b = 0, a = 0; };
+            std::array<Tint, side * side> tints;
+            for (size_t c = 0; c < tints.size(); ++c)
+            {
+                const auto& cell = picture.world.ground.cells[c];
+                float total = 1.0e-6f, middle = 0;
+                for (size_t b = 0; b < cell.size(); ++b) { total += cell[b]; middle += cell[b] * (float) b; }
+                const auto colour = juce::Colour::fromHSV (0.72f * middle / total / (float) (cell.size() - 1), 0.6f, 0.9f, 1.0f);
+                const float a = 0.3f * swarmscape::Ground::describe (cell).strength * std::sqrt (picture.ground);
+                tints[c] = { a * colour.getFloatRed(), a * colour.getFloatGreen(), a * colour.getFloatBlue(), a };
+            }
+            memoryGlow = juce::Image (juce::Image::ARGB, fine, fine, true);
+            const juce::Image::BitmapData pixels (memoryGlow, juce::Image::BitmapData::writeOnly);
+            for (int y = 0; y < fine; ++y)
+                for (int x = 0; x < fine; ++x)
+                {
+                    const float u = ((float) x + 0.5f) / (float) fine, v = 1.0f - ((float) y + 0.5f) / (float) fine;
+                    const float edge = juce::jlimit (0.0f, 1.0f, 3.0f * (1.0f - 2.0f * std::hypot (u - 0.5f, v - 0.5f))); // the world is round
+                    const float cx = u * (float) side - 0.5f, cy = v * (float) side - 0.5f;
+                    Tint sum;
+                    float weights = 1.0e-6f;
+                    for (int j = juce::jmax (0, (int) cy - 2); j <= juce::jmin (side - 1, (int) cy + 3); ++j)
+                        for (int i = juce::jmax (0, (int) cx - 2); i <= juce::jmin (side - 1, (int) cx + 3); ++i)
+                        {
+                            const float dx = (float) i - cx, dy = (float) j - cy, w = std::exp (-0.6f * (dx * dx + dy * dy));
+                            const auto& t = tints[(size_t) (j * side + i)];
+                            sum = { sum.r + w * t.r, sum.g + w * t.g, sum.b + w * t.b, sum.a + w * t.a };
+                            weights += w;
+                        }
+                    if (sum.a > 0) pixels.setPixelColour (x, y, juce::Colour::fromFloatRGBA (sum.r / sum.a, sum.g / sum.a, sum.b / sum.a, edge * sum.a / weights));
+                }
+        }
+        const juce::Graphics::ScopedSaveState keep (g);
+        g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
+        g.setOpacity (1.0f);
+        g.drawImage (memoryGlow, juce::Rectangle<float> (2.0f * scale(), 2.0f * scale()).withCentre (open.toFloat().getCentre()));
+    }
+
     static juce::Image makeGlow (juce::Colour c)
     {
         juce::Image image (juce::Image::ARGB, 96, 96, true);
@@ -216,6 +300,9 @@ private:
 
     const std::array<juce::Image, 4> sky { makeGlow (juce::Colour (0xffd8d2b0)), makeGlow (juce::Colour (0xff4a86c8)), makeGlow (juce::Colour (0xffa8d8f0)), makeGlow (juce::Colour (0xffb8c0c0)) }; // wind, rain, cold, fog
 
+    bool walking = false;
+    juce::Image memoryGlow;
+    int groundAge = 0;
     static constexpr size_t trailLength = 24;
     struct Ripple { float age = 1, loud = 0; swarmscape::Vec3 from; };
     std::array<Ripple, World::numAgents> ripples;

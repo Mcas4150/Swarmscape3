@@ -50,12 +50,13 @@ private:
             make ("First light", {}),
             make ("Dawn chorus", { { "agents", 144 }, { "song", 1 }, { "sync", 0.3 }, { "findGap", 1 }, { "giveWay", 0.5 }, { "grainMs", 35 }, { "space", 0.45 }, { "decay", 3 }, { "weather", 0.2 } }),
             make ("Fireflies", { { "sync", 4 }, { "song", 0 }, { "grainMs", 8 }, { "grainHz", 90 }, { "irregular", 0 }, { "shape", 0.1 }, { "giveWay", 0 }, { "space", 0.4 } }),
-            make ("Old forest", { { "agents", 48 }, { "grainMs", 90 }, { "grainHz", 22 }, { "body", 0.8 }, { "space", 0.7 }, { "decay", 7 }, { "remains", 1 }, { "weather", 0.6 }, { "change", 0.2 } }),
+            make ("Old forest", { { "agents", 48 }, { "grainMs", 90 }, { "grainHz", 22 }, { "body", 0.8 }, { "space", 0.7 }, { "decay", 7 }, { "remains", 1 }, { "weather", 0.6 }, { "change", 0.2 }, { "ground", 0.8 }, { "memory", 700 } }),
             make ("Storm season", { { "weather", 1 }, { "change", 1 }, { "predation", 1.6 }, { "irregular", 0.5 }, { "space", 0.5 }, { "decay", 4 } }),
             make ("Insect engine", { { "grainMs", 3 }, { "grainHz", 600 }, { "irregular", 0 }, { "toPitch", 1 }, { "toOnsets", 1.5 }, { "genes", 1 }, { "body", 0.3 }, { "space", 0.15 } }, 4),
             make ("Ancestors", { { "timeSpeed", 4 }, { "remains", 1 }, { "food", 0.6 }, { "digestion", 0.8 }, { "body", 0.6 }, { "space", 0.5 }, { "decay", 5 } }),
             make ("Hunted", { { "agents", 72 }, { "huntByEar", 1 }, { "predation", 2 }, { "giveWay", 0.8 }, { "toPitch", 1.5 }, { "space", 0.55 }, { "decay", 4 } }, 2),
-            make ("Deep time", { { "timeSpeed", 150 }, { "song", 0.3 }, { "grainMs", 12 }, { "toPosition", 2 }, { "body", 0.7 }, { "space", 0.4 }, { "remains", 0.3 } }, 1),
+            make ("Haunted ground", { { "agents", 60 }, { "ground", 1 }, { "memory", 1500 }, { "timeSpeed", 3 }, { "remains", 0.8 }, { "grainMs", 60 }, { "space", 0.5 }, { "decay", 4 } }),
+            make ("Deep time", { { "timeSpeed", 150 }, { "song", 0.3 }, { "grainMs", 12 }, { "toPosition", 2 }, { "body", 0.7 }, { "space", 0.4 }, { "remains", 0.3 }, { "ground", 0.8 }, { "memory", 1000 } }, 1),
         };
     }
 };

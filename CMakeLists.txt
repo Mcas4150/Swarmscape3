@@ -32,7 +32,7 @@ set_target_properties(MayLeonard PROPERTIES EXCLUDE_FROM_ALL TRUE)
 
 # The core must keep building without JUCE.
 enable_testing()
-foreach(name core world grain corpus niche voice life)
+foreach(name core world grain corpus niche voice life you)
   add_executable(${name}_test tests/${name}_test.cpp)
   add_test(NAME ${name} COMMAND ${name}_test)
 endforeach()

@@ -13,6 +13,7 @@ struct Picture
     const Habitat* habitat = nullptr;
     swarmscape::WorldState world;
     double day = 0;
+    float ground = 0;  // the knob
     float weather = 0; // the knob: how strongly it is felt
     float yearPhase = 0;
     struct Voice { float loudness = 0, band = 0, depth = 0; int listeningTo = -1; float octave = 9; bool holding = false; }; // octave: log2 of the Hz it sings at
@@ -22,7 +23,7 @@ struct Picture
     juce::uint32 serial = 0;
 
     bool alive (int agent) const { return juce::isPositiveAndBelow (agent, (int) World::numAgents) && world.agents[(size_t) agent].alive; }
-    juce::String nameOf (int agent) const { return look::name (world.agents[(size_t) agent].species, world.agents[(size_t) agent].id); }
+    juce::String nameOf (int agent) const { return world.agents[(size_t) agent].you ? juce::String ("You") : look::name (world.agents[(size_t) agent].species, world.agents[(size_t) agent].id); }
 
     const swarmscape::SoundUnit* unit (int id) const
     {

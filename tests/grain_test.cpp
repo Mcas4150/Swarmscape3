@@ -58,7 +58,7 @@ int main()
 
     const auto bank = SoundBank::builtIn();
     struct Case { const char* name; WorldEngineParams p; };
-    std::array<Case, 9> cases {};
+    std::array<Case, 10> cases {};
     cases[0].name = "default";
     cases[1].name = "life at 60x";                  cases[1].p.timeSpeed = 60;
     cases[2].name = "life at 400x";                 cases[2].p.timeSpeed = 400;
@@ -72,6 +72,7 @@ int main()
     cases[7] = cases[5]; cases[7].name = "worst case with 144 agents"; cases[7].p.world.room = 48;
     cases[8].name = "feeding on voices, as in the app";
     { auto& p = cases[8].p; p.world.diet = 1; p.world.song = 0.8f; p.world.weather = 0.4f; p.world.taste = 0.7f; p.world.huntByEar = 0.5f; }
+    cases[9] = cases[8]; cases[9].name = "the same, on coloured ground, with you in it"; cases[9].p.ground = 1; cases[9].p.world.you = 1; cases[9].p.hearYou = 1;
 
     for (auto& c : cases)
     {

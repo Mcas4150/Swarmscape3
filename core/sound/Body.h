@@ -39,8 +39,11 @@ public:
 
     void grow (float hz, float shape, float ring, float sampleRate)
     {
-        const auto at = resonances (hz, shape);
-        const float q = 2.5f * std::exp2 (2.7f * ring); // 2.5 to 16
+        tune (resonances (hz, shape), 2.5f * std::exp2 (2.7f * ring), sampleRate); // q: 2.5 to 16
+    }
+
+    void tune (const std::array<float, 3>& at, float q, float sampleRate)
+    {
         for (size_t i = 0; i < modes.size(); ++i)
         {
             const float w = 6.2831853f * std::clamp (at[i], 40.0f, 0.42f * sampleRate) / sampleRate, alpha = std::sin (w) / (2.0f * q), scale = 1.0f / (1.0f + alpha);

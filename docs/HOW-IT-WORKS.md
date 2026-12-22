@@ -4,7 +4,8 @@
 5. [Feeding on voices](#5-feeding-on-voices) · 6. [Moving, breeding, dying](#6-moving-breeding-dying) · 7. [Songs](#7-songs) ·
 8. [The voice, sample by sample](#8-the-voice-sample-by-sample) · 9. [Hearing and niches](#9-hearing-and-niches) · 10. [The dead](#10-the-dead) ·
 11. [Weather](#11-weather) · 12. [The microphone](#12-the-microphone) · 13. [Every knob](#13-every-knob) · 14. [The window](#14-the-window) ·
-15. [Patches, moments, files](#15-patches-moments-files) · 16. [Threads](#16-threads) · 17. [Tests](#17-tests) · 18. [Limits](#18-known-limits) · 19. [Ideas](#19-ideas-not-built)
+15. [Patches, moments, files](#15-patches-moments-files) · 16. [Threads](#16-threads) · 17. [Tests](#17-tests) · 18. [Limits](#18-known-limits) · 19. [Ideas](#19-ideas-not-built) ·
+20. [The ground remembers](#20-the-ground-remembers) · 21. [You as a creature](#21-you-as-a-creature)
 
 ## 1. In one minute
 
@@ -39,7 +40,7 @@ movement. A small UMAP lays them out in a sphere (left to right roughly tone to 
 clustering splits them into three **families**. The lowest family belongs to Ochre, then Moss, then Heather. A species' **niche** is its family's
 typical frequency.
 
-A sound from another family is moved into the singer's range by whole octaves. Each sound also exists in band-limited lower octaves
+A sound from another family, or one that has been through another's voice, is moved into the singer's range by whole octaves. Each sound also exists in band-limited lower octaves
 (`SoundUnit::halves`), so fast playback doesn't alias.
 
 Places in the world's list of sounds (`SoundSet`):
@@ -126,7 +127,7 @@ mistakes, so groups drift into **dialects**. Children inherit the song.
 
 `core/WorldEngine.h`, `core/sound/GrainVoice.h`, `Body.h`, `Place.h`
 
-`grains → level modulation → body → bite → memory → air → gain and pan → mix; far agents also → the place`
+`grains → level modulation → body → bite → ground → memory → air → gain and pan → mix; far agents also → the place`
 
 - **Grains.** Onset, length, window and reading position are fractional; reading is interpolated. Weak agents have longer, wandering grains; age moves
   the reading point through the sound. Overlap is shared: about 100 grains in all.
@@ -187,6 +188,8 @@ a moment (`fromRoom`). A **recording** you make does contain them, as agents sin
 | Remains | how often the dead leave their sound |
 | Find a gap, Give way | section 9 |
 | Space, Decay | how much of the place is heard; how long it rings |
+| Ground, Memory | section 20 |
+| Your ear, Hear you | section 21 |
 | Size, Rate, Irregular, Shape | grains: ms, per second, steady to random, percussive to reversed |
 | Level | output only |
 | Song, Body | phrases; resonances |
@@ -200,7 +203,8 @@ Double-click a knob to put it back.
 
 - **The world.** Soft glows are families of sounds, dots the recordings (bright when they can be eaten). An agent's outline is its species, its middle the family of
   its voice, blending as it digests. Rings are calls; thin white lines show who modulates whom; **a line with dots running along it is one agent
-  feeding on another's voice**, in the eater's colour. Coloured patches with a name are weather.
+  feeding on another's voice**, in the eater's colour. Coloured patches with a name are weather. The wide
+  soft glow is what the ground remembers: red low, green middle, blue high. Hover over it for the frequencies. You have a white outline.
 - **Spectrum.** Each species' sound in its colour, with the agents beside it at the pitch where they sing.
 - **Agent.** Click an agent. What it is doing and why; its song beside its nearest kin's; what it sings, digests and was born with; where it eats and where it
   is being eaten; body, modulator, family line; all genes against the species' average. **Solo** lets you hear it alone; the world goes on as before.
@@ -209,9 +213,9 @@ Double-click a knob to put it back.
 
 ## 15. Patches, moments, files
 
-- A **patch** is the knobs, without Level. It loads into the living world and can glide there over 0, 2, 8 or 30 s; a knob you hold leaves the
-  glide. `*` means changed. Nine starters are built in. They were chosen by reasoning, not by ear. Yours are in `~/Music/Swarmscape/Patches/*.swarmpatch`.
-- A **moment** is the knobs and the exact world: agents, genes, songs, weather, random state, the folder of sounds, and the audio of remains and mouthfuls in use.
+- A **patch** is the knobs, without Level, Your ear and Hear you, which belong to you and your room. It loads into the living world and can glide there over 0, 2, 8 or 30 s; a knob you hold leaves the
+  glide. `*` means changed. Ten starters are built in. They were chosen by reasoning, not by ear. Yours are in `~/Music/Swarmscape/Patches/*.swarmpatch`.
+- A **moment** is the knobs and the exact world: agents (not you), genes, songs, weather, the ground, random state, the folder of sounds, and the audio of remains and mouthfuls in use.
   `~/Music/Swarmscape/*.swarmscape`, usually a few MB. If the folder of sounds has changed, you get the knobs and a new world. Old
   `.auspex` moments open too; knobs they don't know are set so that they sound as they did.
 - **Record** writes a 24-bit WAV to `~/Music/Swarmscape`, with a moment of when it began.
@@ -240,6 +244,7 @@ All are readable JSON, except the audio inside.
 | corpus | cutting, families, placing |
 | niche | finding gaps, giving way, modulation, saved moments |
 | voice | clean pitch, songs, bodies, the place |
+| you | the ground's memory and colour; your voice, being eaten, hunger, dying and returning, kin learning from you |
 | life | weather, remains, **feeding on voices**, solo, family records, replay |
 
 `Swarmscape --snapshot file.png [folder]` checks the app itself: patches, moments, recording, the microphone path, and a picture of each tab.
@@ -254,4 +259,41 @@ All are readable JSON, except the audio inside.
 
 ## 19. Ideas, not built
 
-Memory in the ground; you as a creature; quad or VBAP; ESP32-S3 speakers that each carry a part of the world; the May-Leonard equations as climate (parked).
+Species that digest in their own ways (smear, fold, shatter); tracing a voice back to its recording; MIDI and knob automation; quad or VBAP; ESP32-S3 speakers that each carry a part of the world; the May-Leonard equations as climate (parked).
+
+## 20. The ground remembers
+
+`core/agents/Ground.h`
+
+The map is a grid of 16 x 16 places, each with the 16 bands of hearing. Every note adds to the band it was sung in where it was sung, by its
+loudness; every bite adds to the band that was eaten. Once a day it all fades (*Memory*: days until about a third is left) and 1% bleeds into the
+neighbouring places, so territories have soft borders and drift.
+
+A place's **resonance** is its three strongest bands. Its **strength** grows with how much was sung there (half at 30 loud notes) and with how clearly
+some bands stand out: ground where everything has been sung has no character.
+
+An agent's voice goes through those three resonances where it stands, as far as *Ground* is up, at about the same loudness, gliding as it walks. This
+comes *before* its voice is remembered, so mouthfuls and remains carry the colour of the place they were taken, and leave it elsewhere.
+
+The ground doesn't need the agents: it stays when a species dies out, and newcomers sing in its colour. It is saved in moments. Only the voices are
+affected; agents don't choose where to go by it.
+
+## 21. You as a creature
+
+`World::play`, `core/sound/YourVoice.h`, `WorldEngine::renderYou`
+
+**Join** opens the input (choose the device in Audio setup: a microphone or an instrument, first channel) and gives you a body in one of the species.
+Listen is separate: it turns the room's sounds into food, Join turns you into somebody. Both can be on.
+
+- **Moving.** Drag yourself, or double-click where you want to be. You walk there at your own pace, faster in a faster world.
+- **Your voice** is levelled automatically and gated against the noise of the room. The engine follows how loud you are, your strongest band, and when notes begin.
+- **Others hear you.** You take up a niche, bend whoever listens to you at audio rate, mark the ground, and draw your kin's calls into your rhythm. Your phrases
+  (two to six notes, ended by a pause of 1.2 world seconds) can be learned by your kin.
+- **Eating.** Like everyone: the prey must be near, singing, and in your ear's band (*Your ear*, set to your prey's niche when you join). What you bite off
+  sounds along, as grains, whenever you do.
+- **Being eaten.** Hunters can live on you. The band they eat is hollowed out of your voice, and the piece is digested and sung back by them.
+- **Hunger.** You get no light, so without prey 100 health lasts about 100 world seconds. The hungry are quieter. If you die, you return after 10 days.
+- **Hear you** puts your own voice in the speakers. It starts at 0 each time you join, because with a microphone near speakers it would howl.
+
+Pieces of you are marked like everything from the microphone: they are never saved in a moment, though a recording you make contains them as they are sung.
+In fast worlds you live and starve fast too; 1x to 4x is playable.

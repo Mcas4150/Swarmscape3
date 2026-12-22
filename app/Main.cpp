@@ -42,6 +42,11 @@ public:
 
         add (around, "space", "Space", 0.0, 1.0, 0.3, 0.5, "How much of the place is heard. Far agents are duller and send more into it. The agents hear it too.", space);
         add (around, "decay", "Decay (s)", 0.2, 12.0, 2.0, 2.5, "How long the place rings.", decay);
+        add (around, "ground", "Ground", 0.0, 1.0, 0.5, 0.5, "How strongly a place colours whoever sings in it. What is sung and eaten somewhere slowly gives that place its own resonance.", ground);
+        add (around, "memory", "Memory (d)", 10.0, 2000.0, 180.0, 180.0, "Days until the ground has forgotten most of what it heard. A year has 360. Long memories outlive everyone who made them.", memory);
+
+        add (you, "yourEar", "Your ear (Hz)", 90.0, 16000.0, 1000.0, 1200.0, "Where you feed. You live on what your prey sings around here, and go hungry if nobody does.", yourEar);
+        add (you, "hearYou", "Hear you", 0.0, 1.0, 0.0, 0.5, "How much of your own voice comes out of the speakers. Use headphones, or it will howl. What you have eaten is always heard.", hearYou);
 
         add (touch, "toPitch", "> Pitch (oct)", 0.0, 4.0, 0.6, 1.0, "The agent it listens to bends its reading speed, sample by sample.", toPitch);
         add (touch, "toPosition", "> Position (ms)", 0.0, 20.0, 0.0, 2.0, "The other agent shakes its read head: phase modulation of the recorded sound.", toPosition);
@@ -57,6 +62,7 @@ public:
         for (auto* k : grain) k->setAccent (look::species[0]);
         for (auto* k : voice) k->setAccent (look::species[1]);
         for (auto* k : around) k->setAccent (look::text);
+        for (auto* k : you) k->setAccent (look::text);
         for (auto* k : sky) k->setAccent (juce::Colour (0xff7fa8d8));
         for (auto* k : touch) k->setAccent (look::species[2]);
 
@@ -78,6 +84,7 @@ public:
             t->onClick = [this, i] { showTab (i); };
             addAndMakeVisible (t);
         }
+        view.onWalk = [this] (float x, float y) { youX = x; youY = y; view.goal = { x, y }; };
         view.onChoose = [this] (int agent) { choose (agent); };
         agentView.onSolo = [this] (bool on) { solo = on ? agentView.getChosen() : -1; };
         showTab (0);
@@ -89,6 +96,9 @@ public:
         listen.setColour (juce::TextButton::buttonOnColourId, look::species[0]);
         listen.onClick = [this] { setListening (! listening, true); };
         addAndMakeVisible (listen);
+        join.setTooltip ("Become one of them. Your voice or instrument is the body's voice: it can be hunted, bitten and sung back. Drag yourself, or double-click where you want to go.");
+        join.onClick = [this] { showJoining(); };
+        addAndMakeVisible (join);
         restart.setTooltip ("A new world with new agents.");
         restart.onClick = [this] { restartRequested = true; };
         returns.setToggleState (true, juce::dontSendNotification);
@@ -124,7 +134,7 @@ public:
         soundsLabel.setFont (SwarmLook::font (13.0f));
         gatherer.live (current);
 
-        setSize (1290, 900);
+        setSize (1400, 900);
         if (openAudio) { gatherer.start(); setAudioChannels (0, 2); }
         startTimerHz (30);
     }
@@ -197,8 +207,16 @@ public:
         listening = on;
         listen.setToggleState (on, juce::dontSendNotification);
         silentFor = 0;
-        if (! withDevice) return;
-        // The microphone is only open while Listen is on. macOS asks for permission the first time.
+        if (withDevice) openInput();
+    }
+
+    // The input is only open while Listen is on or you have joined. macOS asks for permission the first time.
+    void openInput()
+    {
+        const bool on = listening || youIn >= 0;
+        inputLevel = 0;
+        if (on == inputOpen) return;
+        inputOpen = on;
         const auto state = deviceManager.createStateXml();
         setAudioChannels (on ? 1 : 0, 2, state.get());
         if (on)
@@ -215,6 +233,33 @@ public:
         }
     }
 
+    // ---- You ----
+    void showJoining()
+    {
+        juce::PopupMenu menu;
+        for (int s = 0; s < 3; ++s) menu.addItem ("Join the " + look::name (s) + ", who eat " + look::name ((s + 1) % 3) + " and are eaten by " + look::name ((s + 2) % 3), true, youIn == s, [this, s] { joinIn (s, true); });
+        if (youIn >= 0) { menu.addSeparator(); menu.addItem ("Leave the world", [this] { joinIn (-1, true); }); }
+        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (join));
+    }
+
+    void joinIn (int species, bool withDevice)
+    {
+        youIn = species;
+        silentFor = 0;
+        if (species >= 0)
+        {
+            knobs["hearYou"]->setValue (0.0); // never howl at someone who has just walked in
+            if (current != nullptr) knobs["yourEar"]->setValue (current->bank->niche[(size_t) ((species + 1) % 3)]);
+        }
+        join.setToggleState (species >= 0, juce::dontSendNotification);
+        if (species >= 0) join.setColour (juce::TextButton::buttonOnColourId, look::species[(size_t) species]);
+        join.setButtonText (species >= 0 ? "You: " + look::name (species) : juce::String ("Join"));
+        if (withDevice) openInput();
+    }
+
+    // Knobs that belong to you and your room, not to the world: patches leave them alone.
+    static bool personal (const juce::String& id) { return id == "level" || id == "yourEar" || id == "hearYou"; }
+
     void say (const juce::String& text) { soundsLabel.setText (text, juce::dontSendNotification); }
 
     const auto& liveSounds() const { return view.picture.live; }
@@ -226,10 +271,10 @@ public:
     {
         Preset p;
         p.hasWorld = withWorld;
-        for (const auto& [id, knob] : knobs) p.knobs[id] = knob->getValue();
+        for (const auto& [id, knob] : knobs) if (! personal (id) || (withWorld && id == "level")) p.knobs[id] = knob->getValue();
         p.listenTo = listenTo;
         p.speciesReturn = speciesReturn;
-        if (! withWorld) { p.knobs.erase ("level"); return p; } // how loud you listen is not part of a patch
+        if (! withWorld) return p;
 
         p.world = view.picture.world;
         if (view.picture.habitat == nullptr) return p;
@@ -252,7 +297,7 @@ public:
         gliding.clear();
         patches.current = -1;
         // Moments from before these knobs should still sound as they did.
-        for (const auto& [id, value] : { std::pair { "agents", 48.0 }, { "song", 0.0 }, { "body", 0.0 }, { "space", 0.0 }, { "weather", 0.0 }, { "remains", 0.0 }, { "diet", 0.0 } }) knobs[id]->setValue (value);
+        for (const auto& [id, value] : { std::pair { "agents", 48.0 }, { "song", 0.0 }, { "body", 0.0 }, { "space", 0.0 }, { "weather", 0.0 }, { "remains", 0.0 }, { "diet", 0.0 }, { "ground", 0.0 } }) knobs[id]->setValue (value);
         for (const auto& [id, value] : p.knobs)
             if (const auto knob = knobs.find (id); knob != knobs.end()) knob->second->setValue (value);
         applySwitches (p);
@@ -298,13 +343,13 @@ public:
         if (! p) { say ("Could not read this patch"); return; }
         patches.current = index;
         patches.content = *p;
-        patches.content.knobs.erase ("level");
+        for (const char* id : { "level", "yourEar", "hearYou" }) patches.content.knobs.erase (id);
         // Anything the patch doesn't mention goes back to where it starts.
         gliding.clear();
         const double now = juce::Time::getMillisecondCounterHiRes();
         for (const auto& [id, knob] : knobs)
         {
-            if (id == "level") continue;
+            if (personal (id)) continue;
             const auto found = patches.content.knobs.find (id);
             const double to = found != patches.content.knobs.end() ? found->second : knob->getStart();
             patches.content.knobs[id] = to;
@@ -471,6 +516,15 @@ public:
 
         if (listening && info.buffer->getNumChannels() > 0) gatherer.push (info.buffer->getReadPointer (0, info.startSample), info.numSamples, sampleRate);
 
+        // The input arrives in the buffer that the output is written to, so each sample is read before it is replaced.
+        const float* const input = (listening || youIn >= 0) && info.buffer->getNumChannels() > 0 ? info.buffer->getReadPointer (0, info.startSample) : nullptr;
+        if (input != nullptr)
+        {
+            float top = inputLevel.load() * 0.9f;
+            for (int i = 0; i < info.numSamples; ++i) top = juce::jmax (top, std::abs (input[i]));
+            inputLevel = top;
+        }
+
         const auto p = readParams();
         const float fade = (float) (1.0 / (0.03 * sampleRate));
         const int channels = info.buffer->getNumChannels();
@@ -481,7 +535,7 @@ public:
             if (change <= 0.0f && arriving.load (std::memory_order_relaxed) != nullptr) playing = arriving.exchange (nullptr);
             change += juce::jlimit (-fade, fade, (arriving.load (std::memory_order_relaxed) == nullptr ? 1.0f : 0.0f) - change);
             gate += juce::jlimit (-fade, fade, (soundOn ? 1.0f : 0.0f) - gate);
-            playing->engine.processSample (p, l, r);
+            playing->engine.processSample (p, l, r, input != nullptr ? input[n] : 0.0f);
             l *= change;
             r *= change;
 
@@ -542,10 +596,10 @@ public:
         if (view.chosen < 0) solo = -1;
         glide();
 
-        if (listening)
+        if (inputOpen)
         {
             // Exact silence means macOS is withholding the microphone.
-            silentFor = gatherer.getLevel() > 0 ? 0 : silentFor + 1;
+            silentFor = inputLevel > 0 ? 0 : silentFor + 1;
             if (silentFor == 120) say ("No sound from the microphone: check System Settings, Privacy & Security, Microphone");
         }
         repaint (statusArea);
@@ -567,7 +621,7 @@ public:
         g.drawText ("swarmscape", nameArea, juce::Justification::centredLeft);
         paintStatus (g);
 
-        for (const auto& [title, area, colour] : { std::tuple { "LIFE", lifeArea, look::species[1] }, { "NICHE", nicheArea, look::text }, { "GRAINS", grainArea, look::species[0] }, { "VOICE", voiceArea, look::species[1] }, { "PLACE", aroundArea, look::text }, { "WEATHER", skyArea, juce::Colour (0xff7fa8d8) },
+        for (const auto& [title, area, colour] : { std::tuple { "LIFE", lifeArea, look::species[1] }, { "NICHE", nicheArea, look::text }, { "GRAINS", grainArea, look::species[0] }, { "VOICE", voiceArea, look::species[1] }, { "PLACE", aroundArea, look::text }, { "WEATHER", skyArea, juce::Colour (0xff7fa8d8) }, { "YOU", youArea, look::text },
                                                    { "MODULATION     listening to", touchArea, look::species[2] } })
         {
             g.setColour (look::panel);
@@ -610,15 +664,20 @@ public:
         }
         write ("CPU", look::dim, 4);
         write (juce::String (juce::roundToInt (100.0 * cpu.getLoadAsProportion())) + "%", look::text, 14);
-        if (! listening) return;
+        if (youIn >= 0)
+        {
+            write ("you", look::species[(size_t) youIn.load()], 4);
+            write (p.alive (p.world.you) ? "health " + juce::String (juce::roundToInt (p.world.agents[(size_t) p.world.you].health)) : p.world.youReturnIn > 0 ? "dead, back in " + juce::String (juce::roundToInt (std::ceil (p.world.youReturnIn))) + " days" : juce::String ("waiting for a place"), look::text, 14);
+        }
+        if (! listening && youIn < 0) return;
         write ("mic", look::species[0], 6);
         const auto meter = juce::Rectangle<float> (r.getX(), r.getCentreY() - 2, 50, 4);
         g.setColour (look::line);
         g.fillRoundedRectangle (meter, 2);
         g.setColour (look::species[0]);
-        g.fillRoundedRectangle (meter.withWidth (50 * juce::jlimit (0.0f, 1.0f, 1.0f + juce::Decibels::gainToDecibels (gatherer.getLevel(), -60.0f) / 60.0f)), 2);
+        g.fillRoundedRectangle (meter.withWidth (50 * juce::jlimit (0.0f, 1.0f, 1.0f + juce::Decibels::gainToDecibels (inputLevel.load(), -60.0f) / 60.0f)), 2);
         r.removeFromLeft (58);
-        write ("caught " + juce::String (gatherer.numCaught()), look::text, 0);
+        if (listening) write ("caught " + juce::String (gatherer.numCaught()), look::text, 0);
     }
 
     void resized() override
@@ -626,16 +685,17 @@ public:
         auto r = getLocalBounds().reduced (14);
         auto top = r.removeFromTop (30);
         const auto place = [&top] (juce::Component& c, int width) { c.setBounds (top.removeFromLeft (width)); top.removeFromLeft (8); };
-        nameArea = top.removeFromLeft (138);
+        nameArea = top.removeFromLeft (124);
         place (sound, 76);
         place (listen, 76);
+        place (join, 112);
         place (record, 80);
         top.removeFromLeft (12);
         place (restart, 96);
         place (loadButton, 106);
         top.removeFromLeft (12);
         place (previous, 34);
-        place (patchButton, 210);
+        place (patchButton, 170);
         place (next, 34);
         place (save, 74);
         setup.setBounds (top.removeFromRight (106));
@@ -650,20 +710,21 @@ public:
         r.removeFromBottom (gap);
         const auto fill = [] (juce::Rectangle<int> area, juce::OwnedArray<Knob>& row) { layout (area.withTrimmedTop (title).reduced (6, 0).withTrimmedBottom (6), row); };
 
-        // Every knob gets the same width: sixteen in the first row, fourteen in the second.
+        // Every knob gets the same width: eighteen in the first row, sixteen in the second.
         const auto group = [&] (juce::Rectangle<int>& row, juce::Rectangle<int>& area, juce::OwnedArray<Knob>& set, int left)
         {
             area = row.removeFromLeft (row.getWidth() * set.size() / left);
             if (left > set.size()) area.removeFromRight (gap);
             fill (area, set);
         };
-        group (first, lifeArea, life, 16);
-        group (first, nicheArea, niche, 4);
-        group (first, aroundArea, around, 2);
-        group (second, grainArea, grain, 14);
-        group (second, voiceArea, voice, 9);
-        group (second, touchArea, touch, 7);
-        group (second, skyArea, sky, 2);
+        group (first, lifeArea, life, 18);
+        group (first, nicheArea, niche, 6);
+        group (first, aroundArea, around, 4);
+        group (second, grainArea, grain, 16);
+        group (second, voiceArea, voice, 11);
+        group (second, touchArea, touch, 9);
+        group (second, skyArea, sky, 4);
+        group (second, youArea, you, 2);
         returns.setBounds (lifeArea.withHeight (title).removeFromRight (140));
         listenBox.setBounds (touchArea.withHeight (title).withTrimmedLeft (190).withWidth (120).reduced (0, 3));
 
@@ -717,6 +778,13 @@ private:
         p.world.diet = diet;
         p.world.change = restless;
         p.decay = decay;
+        p.ground = ground;
+        p.world.memory = memory;
+        p.hearYou = hearYou;
+        p.world.you = youIn;
+        p.world.youX = youX;
+        p.world.youY = youY;
+        p.world.youEar = swarmscape::Hearing::bandOf (std::log2 (yourEar.load())) / (float) (swarmscape::Hearing::numBands - 1);
         p.timeSpeed = timeSpeed;
         p.level = level;
         p.grainMs = grainMs;
@@ -748,6 +816,7 @@ private:
         p.live = world.sounds.live;
         p.serial = ++pictureCount;
         p.weather = weather;
+        p.ground = ground;
         pictures.publish();
     }
 
@@ -761,7 +830,7 @@ private:
 
     void showSetup()
     {
-        auto selector = std::make_unique<juce::AudioDeviceSelectorComponent> (deviceManager, 0, listening ? 1 : 0, 1, 2, false, false, true, false);
+        auto selector = std::make_unique<juce::AudioDeviceSelectorComponent> (deviceManager, 0, inputOpen ? 1 : 0, 1, 2, false, false, true, false);
         selector->setSize (460, 320);
         juce::DialogWindow::LaunchOptions o;
         o.content.setOwned (selector.release());
@@ -783,7 +852,10 @@ private:
     std::atomic<juce::uint32> worldNumber { 0 };
 
     std::atomic<float> timeSpeed, agents, food, hunger, predation, flocking, sync, digestion, taste, huntByEar;
-    std::atomic<float> grainMs, grainHz, irregular, shape, level, toPitch, toPosition, toOnsets, toLevel, genes, song, body, space, decay, remains, weather, restless, diet;
+    std::atomic<float> grainMs, grainHz, irregular, shape, level, toPitch, toPosition, toOnsets, toLevel, genes, song, body, space, decay, remains, weather, restless, diet, ground, memory, yourEar, hearYou;
+    std::atomic<int> youIn { -1 };               // the species you play in, or -1
+    std::atomic<float> youX { 0 }, youY { 0 }, inputLevel { 0 };
+    bool inputOpen = false;
     std::atomic<int> solo { -1 };
     std::atomic<float> findGap, giveWay;
     std::atomic<int> listenTo { 0 };
@@ -804,17 +876,17 @@ private:
     juce::OwnedArray<juce::TextButton> tabs;
     History history;
     std::map<juce::String, Knob*> knobs; // by preset name
-    juce::OwnedArray<Knob> life, grain, niche, touch, voice, around, sky;
+    juce::OwnedArray<Knob> life, grain, niche, touch, voice, around, sky, you;
     juce::ComboBox listenBox;
     Patches patches;
     struct Glide { double from, to, began; };
     std::map<juce::String, Glide> gliding; // knobs on their way to a patch
     juce::String notice;
-    juce::TextButton listen { "Listen" }, sound { "Sound" }, record { "Record" }, save { "Save" }, previous { "<" }, next { ">" }, patchButton { "Patches" }, restart { "New world" }, loadButton { "Load sounds" }, setup { "Audio setup" };
+    juce::TextButton listen { "Listen" }, join { "Join" }, sound { "Sound" }, record { "Record" }, save { "Save" }, previous { "<" }, next { ">" }, patchButton { "Patches" }, restart { "New world" }, loadButton { "Load sounds" }, setup { "Audio setup" };
     juce::ToggleButton returns { "Species return" };
     juce::Label soundsLabel;
     std::unique_ptr<juce::FileChooser> chooser;
-    juce::Rectangle<int> nameArea, statusArea, lifeArea, grainArea, nicheArea, touchArea, voiceArea, aroundArea, skyArea, sideArea;
+    juce::Rectangle<int> nameArea, statusArea, lifeArea, grainArea, nicheArea, touchArea, voiceArea, aroundArea, skyArea, youArea, sideArea;
     juce::uint32 lastSerial = 0, pictureCount = 0; // message thread, audio thread
     int silentFor = 0;
     juce::TooltipWindow tooltips { this, 300 };
@@ -878,7 +950,7 @@ private:
         const auto saved = c.capture();
         const auto back = Preset::fromJson (saved.toJson());
         std::printf ("remains in this moment: %d\n", (int) saved.remains.size());
-        bool same = back && back->hasWorld && back->remains.size() == saved.remains.size() && back->world.nextId == saved.world.nextId && back->knobs == saved.knobs && back->sounds == saved.sounds && back->world.ticks == saved.world.ticks && back->world.ripe == saved.world.ripe
+        bool same = back && back->hasWorld && back->remains.size() == saved.remains.size() && back->world.nextId == saved.world.nextId && back->world.ground.cells == saved.world.ground.cells && back->knobs == saved.knobs && back->sounds == saved.sounds && back->world.ticks == saved.world.ticks && back->world.ripe == saved.world.ripe
                     && back->world.rng.getState() == saved.world.rng.getState();
         for (size_t i = 0; same && i < saved.world.agents.size(); ++i)
         {
@@ -927,6 +999,30 @@ private:
         for (const auto* u : c.liveSounds()) if (u != nullptr && u->generation == 0) { ++shown; hz = u->hz; }
         std::printf ("microphone: %s, caught %d, in the world %d, heard at %.0f Hz\n", c.gatherer.numCaught() == 3 && shown == 3 && std::abs (hz - 1200.0) < 60.0 ? "ok" : "FAIL", c.gatherer.numCaught(), shown, hz);
 
+        // Joining in: the same whistles are now somebody. They must be bitten, stay out of the output, and stay out of saved moments.
+        c.setListening (false, false);
+        c.joinIn (1, false);
+        c.knobs["timeSpeed"]->setValue (4.0);
+        int pieces = 0;
+        bool there = false, stored = false;
+        for (int i = 0; i < 30 * 40; ++i)
+        {
+            for (int n = 0; n < 1470; ++n)
+            {
+                const double t = (i * 1470 + n) / 44100.0, in = std::fmod (t, 0.7);
+                buffer.setSample (0, n, (float) (in < 0.3 ? 0.2 * std::sin (6.2831853 * 1100.0 * t) * std::sin (3.14159265 * in / 0.3) : 0.0));
+            }
+            c.getNextAudioBlock (juce::AudioSourceChannelInfo (&buffer, 0, 1470));
+            c.gatherer.work();
+            c.refresh();
+            const auto& p = c.view.picture;
+            there |= p.alive (p.world.you);
+            if (i % 30 == 0) for (const auto* u : c.liveSounds()) if (u != nullptr && u->name == "a piece of you") { ++pieces; stored |= ! u->fromRoom; }
+        }
+        for (const auto& [id, u] : c.capture().remains) stored |= u.name == "a piece of you";
+        std::printf ("you: %s, pieces of you seen in the world %d\n", there && pieces > 0 && ! stored ? "ok" : "FAIL", pieces);
+        const bool aliveNow = c.view.picture.alive (c.view.picture.world.you);
+
         // Every starter patch must name real knobs; then a picture of each tab.
         bool known = true;
         for (int i = 0; i < (int) c.patches.all.size(); ++i)
@@ -938,10 +1034,11 @@ private:
 
         int who = 0;
         for (int i = 0; i < World::numAgents; ++i) if (c.view.picture.alive (i) && c.view.picture.world.agents[(size_t) i].generation >= c.view.picture.world.agents[(size_t) who].generation) who = i;
-        for (int tab = 0; tab < 3; ++tab)
+        for (int tab = 0; tab < 4; ++tab) // the last one: you
         {
             if (tab == 1) c.choose (who);
-            c.showTab (tab);
+            if (tab == 3 && aliveNow) c.choose (c.view.picture.world.you);
+            c.showTab (tab == 3 ? 1 : tab);
             const auto picture = file.getSiblingFile (file.getFileNameWithoutExtension() + juce::String (tab) + ".png");
             picture.deleteFile();
             juce::FileOutputStream out (picture);

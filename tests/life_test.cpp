@@ -76,7 +76,7 @@ int main()
       check (left == 0, "what nobody eats fades", left); }
 
     { // Living on each other: the ecology must hold, voices must pass round and change, and ears must find where their prey sings.
-      const timbre::Map map (bank); double alive = 0, none = 0; long looks = 0; int bites = 0, eldest = 0, foreign = 0, singers = 0; double fits = 0, chance = 0; long pairs = 0; 
+      const timbre::Map map (bank); double alive = 0, none = 0; long looks = 0; int bites = 0, eldest = 0, foreign = 0, singers = 0, unheard = 0; double fits = 0, chance = 0; long pairs = 0; 
       for (uint32_t seed = 1; seed <= 4; ++seed)
       {
           auto e = std::make_unique<WorldEngine> (bank, seed); e->prepare (48000); WorldEngineParams p; p.timeSpeed = 20; p.world.diet = 1; p.world.song = 1; p.world.huntByEar = 0.5f; std::vector<std::unique_ptr<SoundUnit>> kept; auto& w = e->getWorld();
@@ -93,6 +93,7 @@ int main()
               if (i % 2400 != 0) continue;
               for (int s = 0; s < 3; ++s) { alive += w.population (s); none += w.population (s) == 0; ++looks; }
               if (i < 48000 * 10) continue;
+              for (int k = 0; k < World::numAgents; ++k) unheard += w.agents[(size_t) k].alive && (e->singingAt (k) > std::log2 (16000.0f) || e->singingAt (k) < std::log2 (40.0f));
               for (auto& a : w.agents) if (a.alive)
               {
                   ++singers; foreign += w.sounds[a.sound].generation > 0;
@@ -104,6 +105,7 @@ int main()
       std::printf ("      mean %.1f per species, extinct %.1f%%, %d mouthfuls, generation %d, %.0f%% sing something bitten from another. fit %.2f, by chance %.2f\n", alive / looks, 100 * none / looks, bites, eldest, 100.0 * foreign / singers, fits / pairs, chance / pairs);
       check (alive / looks > 6 && alive / looks < 28 && none / looks < 0.3, "a world that lives on its own voices holds together", alive / looks);
       check (foreign > singers / 3 && eldest > 4, "voices pass round the ring and change", eldest);
+      check (unheard < singers / 50, "voices stay where they can be heard, share that don't", (double) unheard / singers);
       check (fits > 1.3 * chance, "ears are where the prey sings", fits / chance); }
 
     { // Alone: only the chosen agent is heard, and the world does not notice.

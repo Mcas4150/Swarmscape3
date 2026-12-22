@@ -44,6 +44,7 @@ struct Preset
         for (const auto& f : world.weather.fronts)
             if (f.kind >= 0) fronts.add (juce::Array<juce::var> { f.kind, f.x, f.y, f.vx, f.vy, f.radius, f.strength, f.band, f.age, f.life });
         w->setProperty ("weather", fronts);
+        w->setProperty ("ground", juce::Base64::toBase64 (&world.ground.cells, sizeof (world.ground.cells))); // 16 x 16 places x 16 bands, 32-bit floats
         for (const auto& [id, u] : remains)
         {
             std::vector<juce::int16> pcm;
@@ -65,7 +66,7 @@ struct Preset
         for (int i = 0; i < swarmscape::World::numAgents; ++i)
         {
             const auto& a = world.agents[(size_t) i];
-            if (! a.alive) continue;
+            if (! a.alive || a.you) continue; // you are not part of a file
             auto* o = new juce::DynamicObject();
             o->setProperty ("slot", i);
             o->setProperty ("family", juce::Array<juce::var> { a.id, a.parent, a.generation, a.children, a.meals, a.kills, a.bornWith });
@@ -126,6 +127,11 @@ struct Preset
                 read (fronts->getReference (i), f);
                 p.world.weather.fronts[(size_t) i] = { juce::jlimit (0, 3, (int) f[0]), f[1], f[2], f[3], f[4], juce::jlimit (0.1f, 2.0f, f[5]), juce::jlimit (0.0f, 1.0f, f[6]), f[7], f[8], juce::jmax (1.0f, f[9]) };
             }
+        if (juce::MemoryOutputStream bytes; juce::Base64::convertFromBase64 (bytes, w["ground"].toString()) && bytes.getDataSize() == sizeof (p.world.ground.cells))
+        {
+            std::memcpy (&p.world.ground.cells, bytes.getData(), bytes.getDataSize());
+            for (auto& cell : p.world.ground.cells) for (auto& v : cell) if (! (v >= 0 && v < 1.0e6f)) v = 0;
+        }
         if (const auto* left = w["remains"].getArray())
             for (const auto& o : *left)
             {
