@@ -1,0 +1,95 @@
+#pragma once
+#include "../Maths.h"
+#include <string>
+#include <vector>
+
+// The sounds of the world. Each unit is a short recording with a place in space: similar sounds sit near each other.
+// Every unit is also a piece of food. The built-in units are synthesised; Corpus.h makes them from a folder of recordings.
+namespace auspex
+{
+struct SoundUnit
+{
+    std::vector<float> samples;
+    float hz = 440;  // rough centre frequency, used to transpose the unit into a species' octave
+    int pool = 0;    // which species' gene pool it belongs to
+    Vec3 position;   // inside the unit sphere
+    std::string name; // the recording it came from
+};
+
+struct SoundBank
+{
+    static constexpr int maxUnits = 256;
+    static constexpr float sampleRate = 48000.0f;
+    std::vector<SoundUnit> units;
+    std::array<std::vector<int>, 3> pools; // which units each species can be born with
+
+    // The centre frequency each species keeps to: the middle of its own pool, so its own sounds play near their natural pitch.
+    // Pools closer than an octave and a bit are pushed apart, to leave each species a band of its own.
+    std::array<float, 3> niche { 160.0f, 900.0f, 3800.0f };
+
+    void sortPools()
+    {
+        for (auto& p : pools) p.clear();
+        for (size_t i = 0; i < units.size(); ++i) pools[(size_t) units[i].pool].push_back ((int) i);
+
+        std::array<float, 3> octave {};
+        for (size_t s = 0; s < 3; ++s)
+        {
+            if (pools[s].empty()) return;
+            for (int i : pools[s]) octave[s] += std::log2 (units[(size_t) i].hz) / (float) pools[s].size();
+        }
+        octave[0] = std::min (octave[0], octave[1] - 1.2f);
+        octave[2] = std::max (octave[2], octave[1] + 1.2f);
+        for (size_t s = 0; s < 3; ++s) niche[s] = std::exp2 (octave[s]);
+    }
+
+    // Pool 0: low croaks. Pool 1: whistled songs. Pool 2: high insect rasps.
+    static SoundBank builtIn (uint32_t seed = 7)
+    {
+        SoundBank bank;
+        Random rng (seed);
+        for (int i = 0; i < 96; ++i)
+        {
+            SoundUnit u;
+            u.pool = i / 32;
+            const float bright = rng.next(), rough = rng.next(), wobble = rng.range (2.0f, 9.0f), bend = rng.range (-0.6f, 0.6f);
+            u.hz = (u.pool == 0 ? 110.0f : u.pool == 1 ? 700.0f : 3000.0f) * std::exp2 (bright * 1.5f);
+            const int n = (int) (sampleRate * rng.range (0.45f, 0.9f));
+            u.samples.resize ((size_t) n);
+
+            float phase = 0, noise = 0, peak = 1.0e-6f;
+            const float pulses = u.pool == 0 ? rng.range (18.0f, 45.0f) : rng.range (30.0f, 90.0f);
+            for (int k = 0; k < n; ++k)
+            {
+                const float t = (float) k / sampleRate, along = (float) k / (float) n;
+                const float song = u.pool == 1 ? bend * std::sin (6.2831853f * wobble * t) + 0.5f * bend * along : 0.15f * bend * along;
+                phase += u.hz * std::exp2 (song) / sampleRate;
+                phase -= std::floor (phase);
+                noise += 0.5f * (rng.range (-1, 1) - noise);
+
+                const float w = 6.2831853f * phase;
+                float s = std::sin (w);
+                if (u.pool == 0) s = std::tanh (2.5f * (s + 0.6f * std::sin (2 * w) + 0.5f * std::sin (3 * w) + 0.3f * std::sin (5 * w)));
+                if (u.pool == 1) s += 0.25f * std::sin (2 * w);
+                s = s * (1.0f - 0.45f * rough) + noise * rough * 0.5f;
+
+                const float pulse = 0.5f - 0.5f * std::cos (6.2831853f * pulses * t);
+                if (u.pool != 1) s *= u.pool == 0 ? pulse * pulse : 0.2f + 0.8f * pulse;
+                s *= std::min ({ 1.0f, 40.0f * along, 40.0f * (1.0f - along) });
+                u.samples[(size_t) k] = s;
+                peak = std::max (peak, std::abs (s));
+            }
+            for (auto& s : u.samples) s /= peak;
+
+            // Height is brightness, so the three pools form layers. The other two axes are roughness and movement.
+            u.position = { rough * 1.4f - 0.7f + rng.range (-0.1f, 0.1f),
+                           ((float) u.pool - 1.0f) * 0.55f + (bright - 0.5f) * 0.4f,
+                           bend + rng.range (-0.1f, 0.1f) };
+            u.position = u.position.limited (0.95f);
+            bank.units.push_back (std::move (u));
+        }
+        bank.sortPools();
+        return bank;
+    }
+};
+}

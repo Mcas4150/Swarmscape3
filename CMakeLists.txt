@@ -1,0 +1,38 @@
+cmake_minimum_required(VERSION 3.22)
+set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "")
+project(Auspex VERSION 0.1.0 LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+# Same JUCE checkout as the other projects; override with -DJUCE_DIR=/path/to/JUCE
+set(JUCE_DIR "$ENV{HOME}/Downloads/Software/JUCE" CACHE PATH "Path to JUCE")
+if(NOT EXISTS "${JUCE_DIR}/CMakeLists.txt")
+  message(FATAL_ERROR "JUCE not found at ${JUCE_DIR}. Pass -DJUCE_DIR=...")
+endif()
+add_subdirectory(${JUCE_DIR} JUCE)
+
+function(auspex_app target name id source)
+  juce_add_gui_app(${target} PRODUCT_NAME "${name}" BUNDLE_ID "${id}")
+  juce_generate_juce_header(${target})
+  target_sources(${target} PRIVATE ${source})
+  target_include_directories(${target} PRIVATE core)
+  target_compile_definitions(${target} PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+  target_link_libraries(${target}
+    PRIVATE juce::juce_audio_utils
+    PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+endfunction()
+
+auspex_app(Auspex "Auspex" "info.mikecassidy.auspex" app/Main.cpp)
+
+# The two-equation instrument from step 1. Only built when asked for: cmake --build build --target MayLeonard
+auspex_app(MayLeonard "May-Leonard" "info.mikecassidy.auspex.mayleonard" app/MayLeonardMain.cpp)
+set_target_properties(MayLeonard PROPERTIES EXCLUDE_FROM_ALL TRUE)
+
+# The core must keep building without JUCE.
+enable_testing()
+foreach(name core world grain corpus niche)
+  add_executable(${name}_test tests/${name}_test.cpp)
+  add_test(NAME ${name} COMMAND ${name}_test)
+endforeach()
+set_tests_properties(grain PROPERTIES RUN_SERIAL TRUE) # it measures CPU time

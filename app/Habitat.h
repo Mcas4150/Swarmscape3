@@ -1,0 +1,60 @@
+#pragma once
+#include <JuceHeader.h>
+#include "WorldEngine.h"
+#include "sound/Corpus.h"
+
+// A set of sounds and the world that lives on it. Loading a folder builds a new one, and the audio thread moves over to it.
+struct Habitat
+{
+    using Bank = std::shared_ptr<const auspex::SoundBank>; // several worlds can live on the same sounds
+
+    Habitat (Bank b, juce::uint32 seed, juce::String text, juce::File from) : bank (std::move (b)), engine (*bank, seed), description (std::move (text)), source (std::move (from)) {}
+    const Bank bank;
+    auspex::WorldEngine engine;
+    const juce::String description;
+    const juce::File source;     // where the sounds came from; none for the built-in ones
+};
+
+// Reads every recording in a folder (or one file) and builds a habitat from it. Slow: not for the audio or message thread.
+// Null if there was nothing usable. Only ever reads the files.
+inline std::unique_ptr<Habitat> loadHabitat (const juce::File& source, juce::uint32 seed)
+{
+    juce::AudioFormatManager formats;
+    formats.registerBasicFormats();
+    auto files = source.isDirectory() ? source.findChildFiles (juce::File::findFiles, true, formats.getWildcardForAllFormats()) : juce::Array<juce::File> { source };
+    files.sort();
+
+    std::vector<auspex::Recording> recordings;
+    double seconds = 0;
+    for (const auto& file : files)
+    {
+        const std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (file));
+        if (reader == nullptr || reader->lengthInSamples < 4096 || reader->sampleRate <= 0) continue;
+        const double length = juce::jmin ((double) reader->lengthInSamples / reader->sampleRate, 600.0, 1800.0 - seconds); // 10 minutes a file, 30 in all
+        if (length < 0.1) break;
+        seconds += length;
+
+        const int n = (int) (length * reader->sampleRate);
+        juce::AudioBuffer<float> audio ((int) reader->numChannels, n);
+        reader->read (&audio, 0, n, 0, true, true);
+        for (int c = 1; c < audio.getNumChannels(); ++c) audio.addFrom (0, 0, audio, c, 0, n);
+        audio.applyGain (0, 0, n, 1.0f / (float) audio.getNumChannels());
+
+        auspex::Recording r { file.getFileNameWithoutExtension().toStdString(), {} };
+        const double ratio = reader->sampleRate / (double) auspex::SoundBank::sampleRate;
+        r.samples.resize ((size_t) (n / ratio));
+        if (std::abs (ratio - 1.0) < 1.0e-6)
+            std::copy_n (audio.getReadPointer (0), r.samples.size(), r.samples.begin());
+        else
+        {
+            juce::WindowedSincInterpolator resampler;
+            resampler.process (ratio, audio.getReadPointer (0), r.samples.data(), (int) r.samples.size(), n, 0);
+        }
+        recordings.push_back (std::move (r));
+    }
+
+    auto bank = auspex::buildCorpus (recordings);
+    if (bank.units.empty()) return nullptr;
+    const auto text = source.getFileName() + ": " + juce::String (bank.units.size()) + " sounds from " + juce::String (recordings.size()) + " recordings";
+    return std::make_unique<Habitat> (std::make_shared<const auspex::SoundBank> (std::move (bank)), seed, text, source);
+}
