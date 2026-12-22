@@ -33,6 +33,7 @@ struct Preset
         const auto& c = world.counters;
         w->setProperty ("counters", juce::Array<juce::var> { c.births, c.starved, c.hunted, c.oldAge, c.meals, c.conversions, c.extinctions });
         w->setProperty ("extinctFor", list (world.extinctFor));
+        w->setProperty ("perSpecies", (int) auspex::World::perSpecies);
         juce::Array<juce::var> ripe, agents;
         for (int i = 0; i < (int) world.ripe.size(); ++i) if (world.ripe[(size_t) i]) ripe.add (i);
         w->setProperty ("ripe", ripe);
@@ -55,6 +56,17 @@ struct Preset
             o->setProperty ("digestion", a.digestion);
             o->setProperty ("tune", a.tune);
             o->setProperty ("clarity", a.clarity);
+            juce::Array<juce::var> notes;
+            for (const auto& n : a.song.notes) notes.add (juce::Array<juce::var> { n.gap, n.pitch, n.bend, n.length, n.loud });
+            o->setProperty ("song", notes);
+            o->setProperty ("songLength", a.song.count);
+            o->setProperty ("beat", a.song.beat);
+            o->setProperty ("note", a.note);
+            o->setProperty ("noteIn", a.noteIn);
+            o->setProperty ("noise", a.noise);
+            o->setProperty ("courtship", a.courtship);
+            o->setProperty ("heardAt", juce::Array<juce::var> { a.heardAt.x, a.heardAt.y, a.heardAt.z });
+            o->setProperty ("trail", a.trail);
             o->setProperty ("food", world.foodTarget[(size_t) i]);
             agents.add (juce::var (o));
         }
@@ -90,7 +102,9 @@ struct Preset
         if (const auto* agents = w["agents"].getArray())
             for (const auto& o : *agents)
             {
-                const int slot = o.getProperty ("slot", -1);
+                // Each species has its own block of slots; the blocks were 16 long before worlds could be larger.
+                const int block = juce::jlimit (1, (int) auspex::World::perSpecies, (int) w.getProperty ("perSpecies", 16)), saved = o.getProperty ("slot", -1);
+                const int slot = saved < 0 ? -1 : saved / block * auspex::World::perSpecies + saved % block;
                 if (! juce::isPositiveAndBelow (slot, (int) auspex::World::numAgents)) continue;
                 auto& a = p.world.agents[(size_t) slot];
                 a.alive = true;
@@ -114,6 +128,26 @@ struct Preset
                 a.digestion = number (o, "digestion", 0, 0, 0.999f);
                 a.tune = number (o, "tune", 0, -1.5f, 1.5f);
                 a.clarity = number (o, "clarity", 1, 0, 1);
+                // Without a song in the file, the world gives it a new one.
+                if (const auto* notes = o["song"].getArray(); notes != nullptr && notes->size() == auspex::Song::maxNotes)
+                {
+                    a.song.count = juce::jlimit (1, (int) auspex::Song::maxNotes, (int) o.getProperty ("songLength", 1));
+                    a.song.beat = number (o, "beat", 0.15f, 0.04f, 0.4f);
+                    for (int k = 0; k < notes->size(); ++k)
+                    {
+                        std::array<float, 5> n { 1, 0, 0, 1, 1 };
+                        read (notes->getReference (k), n);
+                        a.song.notes[(size_t) k] = { juce::jlimit (0.4f, 4.0f, n[0]), juce::jlimit (-0.8f, 0.8f, n[1]), juce::jlimit (-0.8f, 0.8f, n[2]), juce::jlimit (0.2f, 1.0f, n[3]), juce::jlimit (0.4f, 1.0f, n[4]) };
+                    }
+                    a.note = juce::jlimit (-1, a.song.count - 1, (int) o.getProperty ("note", -1));
+                    a.noteIn = number (o, "noteIn", 0, 0, 2);
+                }
+                a.noise = number (o, "noise", 0, 0, 1);
+                a.courtship = number (o, "courtship", 0, 0, 10);
+                v = {};
+                read (o["heardAt"], v);
+                a.heardAt = auspex::Vec3 { v[0], v[1], v[2] }.limited (1.2f);
+                a.trail = number (o, "trail", 0, 0, 2.5f);
                 p.world.foodTarget[(size_t) slot] = juce::jmax (-1, (int) o.getProperty ("food", -1));
             }
         return p;

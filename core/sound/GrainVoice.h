@@ -42,7 +42,7 @@ public:
         {
             // The onset fell between the previous sample and this one: `late` is how far into the grain this sample already is.
             const float late = std::min (1.0f, -untilNext / onsets);
-            start (makeGrain(), late);
+            start (makeGrain(), late, mod.speed);
             const float random = irregular > 0.0f ? -std::log (1.0f - 0.9999f * rng.next()) : 1.0f;
             untilNext = std::max (0.0f, untilNext + (1.0f - irregular) + irregular * random);
         }
@@ -56,11 +56,11 @@ public:
     // Restarts the pulse: the next onset comes `samples` from now.
     void align (float samples, float onsets) { untilNext = samples * onsets; }
 
-    void start (const GrainStart& s, float late)
+    void start (const GrainStart& s, float late, float speed = 1.0f)
     {
         if (s.unit == nullptr || s.amp <= 0.0f) return;
         for (auto& g : grains)
-            if (g.unit == nullptr) { g.begin (s, late); return; }
+            if (g.unit == nullptr) { g.begin (s, late, speed); return; }
     }
 
     bool sounding() const { for (auto& g : grains) if (g.unit != nullptr) return true; return false; }
@@ -69,21 +69,29 @@ private:
     struct Grain
     {
         const SoundUnit* unit = nullptr;
+        const std::vector<float>* from = nullptr; // the sound itself, or one of its halves
+        float scale = 1;      // samples of that per sample of the unit
         int whole = 0;        // the read head as whole + fraction: a single float would lose sub-sample precision late in the sound
         float fraction = 0, step = 1, along = 0, alongStep = 0, rise = 2, fall = 2, peak = 0.5f, amp = 1;
 
-        void begin (const GrainStart& s, float late)
+        void begin (const GrainStart& s, float late, float speed)
         {
             unit = s.unit;
-            step = s.step;
+            from = &unit->samples;
+            scale = 1.0f;
+            // Within half an octave of the original speed nothing audible folds back; from there on, read a slower copy.
+            size_t level = 0;
+            for (float fast = s.step * speed; fast > 1.4142f && level < unit->halves.size(); fast *= 0.5f, scale *= 0.5f) from = &unit->halves[level++];
+            step = s.step * scale;
             amp = s.amp;
             alongStep = 1.0f / std::max (minLength, s.length);
             along = late * alongStep;
             peak = std::clamp (s.peak, 0.01f, 0.99f);
             rise = 1.0f / peak;
             fall = 1.0f / (1.0f - peak);
-            whole = (int) std::floor (s.first);
-            fraction = s.first - (float) whole;
+            const float first = s.first * scale;
+            whole = (int) std::floor (first);
+            fraction = first - (float) whole;
             move (late * step);
         }
 
@@ -99,7 +107,7 @@ private:
         {
             const float side = along < peak ? along * rise : (1.0f - along) * fall;
             const float window = side * side * (3.0f - 2.0f * side);
-            const float out = amp * window * read (mod.offset);
+            const float out = amp * window * read (mod.offset * scale);
             move (step * mod.speed);
             along += alongStep;
             if (along >= 1.0f) unit = nullptr;
@@ -109,9 +117,9 @@ private:
         float read (float offset) const
         {
             const float at = fraction + offset, floored = std::floor (at), f = at - floored;
-            const int i = whole + (int) floored, size = (int) unit->samples.size();
+            const int i = whole + (int) floored, size = (int) from->size();
             if (i < 1 || i + 2 >= size) return 0.0f;
-            const float* y = unit->samples.data() + i;
+            const float* y = from->data() + i;
             return y[0] + 0.5f * f * (y[1] - y[-1] + f * (2.0f * y[-1] - 5.0f * y[0] + 4.0f * y[1] - y[2] + f * (3.0f * (y[0] - y[1]) + y[2] - y[-1])));
         }
     };

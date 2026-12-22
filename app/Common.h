@@ -3,8 +3,8 @@
 
 namespace look
 {
-const juce::Colour background { 0xff101214 }, panel { 0xff181b1f }, text { 0xffd5d9de }, dim { 0xff7d858f };
-const std::array<juce::Colour, 3> species { juce::Colour (0xffe8a33d), juce::Colour (0xff4fb3a5), juce::Colour (0xffb07ae0) };
+const juce::Colour background { 0xff0a0f0e }, panel { 0xff111816 }, raised { 0xff1b2522 }, line { 0xff2b3834 }, text { 0xffe6e4d8 }, dim { 0xff8b978f };
+const std::array<juce::Colour, 3> species { juce::Colour (0xffe3a24f), juce::Colour (0xff62b592), juce::Colour (0xffb58ad8) };
 }
 
 class Knob : public juce::Component
@@ -35,6 +35,22 @@ public:
         target = (float) start;
         addAndMakeVisible (label);
         addAndMakeVisible (slider);
+    }
+
+    // Whole numbers only, in steps.
+    void setWhole (double step)
+    {
+        const double now = slider.getValue();
+        slider.setRange (slider.getMinimum(), slider.getMaximum(), step);
+        slider.textFromValueFunction = [] (double v) { return juce::String (juce::roundToInt (v)); };
+        slider.setValue (now, juce::dontSendNotification);
+        slider.updateText();
+    }
+
+    void setAccent (juce::Colour c)
+    {
+        slider.setColour (juce::Slider::rotarySliderFillColourId, c);
+        label.setFont (juce::Font (juce::FontOptions ("Avenir Next", "Medium", 13.0f)));
     }
 
     double getValue() const { return slider.getValue(); }

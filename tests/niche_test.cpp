@@ -81,7 +81,7 @@ int main()
               for (int k = 0; k < World::numAgents; ++k)
                   if (const int other = e.listeningTo (k); other >= 0 && e.linkDepth (k) > 0.05f)
                   {
-                      const int s = k / 16, o = other / 16; ++links;
+                      const int s = k / World::perSpecies, o = other / World::perSpecies; ++links;
                       right += relation == 0 || (relation == 1 && o == s) || (relation == 2 && o == (s + 1) % 3) || (relation == 3 && o == (s + 2) % 3);
                   }
           }

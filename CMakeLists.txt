@@ -13,7 +13,7 @@ endif()
 add_subdirectory(${JUCE_DIR} JUCE)
 
 function(auspex_app target name id source)
-  juce_add_gui_app(${target} PRODUCT_NAME "${name}" BUNDLE_ID "${id}")
+  juce_add_gui_app(${target} PRODUCT_NAME "${name}" BUNDLE_ID "${id}" ${ARGN})
   juce_generate_juce_header(${target})
   target_sources(${target} PRIVATE ${source})
   target_include_directories(${target} PRIVATE core)
@@ -23,7 +23,8 @@ function(auspex_app target name id source)
     PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
 endfunction()
 
-auspex_app(Auspex "Auspex" "info.mikecassidy.auspex" app/Main.cpp)
+auspex_app(Auspex "Auspex" "info.mikecassidy.auspex" app/Main.cpp MICROPHONE_PERMISSION_ENABLED TRUE
+  MICROPHONE_PERMISSION_TEXT "Auspex turns sounds from the room into food for its creatures while Listen is on.")
 
 # The two-equation instrument from step 1. Only built when asked for: cmake --build build --target MayLeonard
 auspex_app(MayLeonard "May-Leonard" "info.mikecassidy.auspex.mayleonard" app/MayLeonardMain.cpp)
@@ -31,7 +32,7 @@ set_target_properties(MayLeonard PROPERTIES EXCLUDE_FROM_ALL TRUE)
 
 # The core must keep building without JUCE.
 enable_testing()
-foreach(name core world grain corpus niche)
+foreach(name core world grain corpus niche voice)
   add_executable(${name}_test tests/${name}_test.cpp)
   add_test(NAME ${name} COMMAND ${name}_test)
 endforeach()

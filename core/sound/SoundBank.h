@@ -14,6 +14,37 @@ struct SoundUnit
     int pool = 0;    // which species' gene pool it belongs to
     Vec3 position;   // inside the unit sphere
     std::string name; // the recording it came from
+
+    // The same sound an octave, two octaves... down in sample rate, without the frequencies that would not fit. Grains that play a sound much
+    // faster than it was recorded read these, so nothing folds back as digital harshness.
+    std::vector<std::vector<float>> halves;
+
+    void makeHalves()
+    {
+        constexpr int reach = 23; // a windowed sinc that keeps up to 0.45 of the new sample rate
+        std::array<float, 2 * reach + 1> tap {};
+        float sum = 0;
+        for (int k = -reach; k <= reach; ++k)
+        {
+            const float x = 3.14159265f * 0.455f * (float) k, window = 0.42f + 0.5f * std::cos (3.14159265f * (float) k / (float) (reach + 1)) + 0.08f * std::cos (6.2831853f * (float) k / (float) (reach + 1));
+            sum += tap[(size_t) (k + reach)] = (k == 0 ? 1.0f : std::sin (x) / x) * window;
+        }
+        halves.clear();
+        for (int level = 0; level < 5; ++level)
+        {
+            const auto& from = level == 0 ? samples : halves.back();
+            const int n = (int) from.size();
+            if (n < 64) break;
+            std::vector<float> half ((size_t) (n / 2));
+            for (int i = 0; i < (int) half.size(); ++i)
+            {
+                float y = 0;
+                for (int k = std::max (-reach, -2 * i); k <= std::min (reach, n - 1 - 2 * i); ++k) y += tap[(size_t) (k + reach)] * from[(size_t) (2 * i + k)];
+                half[(size_t) i] = y / sum;
+            }
+            halves.push_back (std::move (half));
+        }
+    }
 };
 
 struct SoundBank
@@ -23,12 +54,12 @@ struct SoundBank
     std::vector<SoundUnit> units;
     std::array<std::vector<int>, 3> pools; // which units each species can be born with
 
-    // The centre frequency each species keeps to: the middle of its own pool, so its own sounds play near their natural pitch.
-    // Pools closer than an octave and a bit are pushed apart, to leave each species a band of its own.
+    // The middle of each pool. A species plays its own sounds at their natural pitch, and brings foreign ones to within half an octave of this.
     std::array<float, 3> niche { 160.0f, 900.0f, 3800.0f };
 
     void sortPools()
     {
+        for (auto& u : units) if (u.halves.empty()) u.makeHalves();
         for (auto& p : pools) p.clear();
         for (size_t i = 0; i < units.size(); ++i) pools[(size_t) units[i].pool].push_back ((int) i);
 
@@ -38,8 +69,6 @@ struct SoundBank
             if (pools[s].empty()) return;
             for (int i : pools[s]) octave[s] += std::log2 (units[(size_t) i].hz) / (float) pools[s].size();
         }
-        octave[0] = std::min (octave[0], octave[1] - 1.2f);
-        octave[2] = std::max (octave[2], octave[1] + 1.2f);
         for (size_t s = 0; s < 3; ++s) niche[s] = std::exp2 (octave[s]);
     }
 
@@ -91,5 +120,21 @@ struct SoundBank
         bank.sortPools();
         return bank;
     }
+};
+
+// The sounds a world lives on: a bank that never changes, plus a few places for sounds caught while it runs.
+// Numbers below maxUnits are the bank's; the live ones follow. The audio thread reads and changes this; whoever offers a live sound keeps it
+// alive for as long as it might be playing.
+struct SoundSet
+{
+    static constexpr int maxLive = 24, maxSounds = SoundBank::maxUnits + maxLive;
+
+    explicit SoundSet (const SoundBank& b) : bank (b) {}
+
+    bool exists (int id) const { return id >= 0 && (id < (int) bank.units.size() || (id >= SoundBank::maxUnits && id < maxSounds && live[(size_t) (id - SoundBank::maxUnits)] != nullptr)); }
+    const SoundUnit& operator[] (int id) const { return id < SoundBank::maxUnits ? bank.units[(size_t) id] : *live[(size_t) (id - SoundBank::maxUnits)]; }
+
+    const SoundBank& bank;
+    std::array<const SoundUnit*, maxLive> live {};
 };
 }

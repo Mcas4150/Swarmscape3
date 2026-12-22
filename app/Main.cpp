@@ -1,9 +1,12 @@
-#include "Common.h"
-#include "Habitat.h"
+#include "Look.h"
+#include "Microphone.h"
+#include "Landscape.h"
+#include "Spectrogram.h"
 #include "Preset.h"
 #include "Recorder.h"
 
 using auspex::SoundBank;
+using auspex::SoundSet;
 using auspex::World;
 using auspex::Agent;
 
@@ -17,6 +20,15 @@ struct Picture
     struct Voice { float loudness = 0, band = 0, depth = 0; int listeningTo = -1; };
     std::array<Voice, World::numAgents> voices;
     std::array<float, auspex::Hearing::numBands> bands {};
+    std::array<const auspex::SoundUnit*, SoundSet::maxLive> live {};
+    juce::uint32 serial = 0;
+
+    const auspex::SoundUnit* unit (int id) const
+    {
+        if (habitat == nullptr || id < 0 || id >= SoundSet::maxSounds) return nullptr;
+        if (id >= SoundBank::maxUnits) return live[(size_t) (id - SoundBank::maxUnits)];
+        return id < (int) habitat->bank->units.size() ? &habitat->bank->units[(size_t) id] : nullptr;
+    }
 };
 
 // Hands the newest picture from one thread to another without either ever waiting.
@@ -38,12 +50,13 @@ private:
 };
 
 //==============================================================================
-// The world seen from the front: left-right is panning, height is brightness, size is health.
+// The world seen from the front: left-right is panning, height is brightness, size is health and nearness.
 // An agent's ring is its species; its centre is the pool its present sound came from, so you can see voices spread.
 class WorldView : public juce::Component, public juce::SettableTooltipClient
 {
 public:
     Picture picture;
+    juce::Rectangle<int> open; // the part of the view that nothing covers
 
     // Hovering over a sound names the recording it came from.
     juce::String getTooltip() override
@@ -52,34 +65,92 @@ public:
         const auto mouse = getMouseXYRelative().toFloat();
         const auspex::SoundUnit* nearest = nullptr;
         float best = 9.0f;
-        for (const auto& u : picture.habitat->bank->units)
-            if (const float d = place (u.position).getDistanceFrom (mouse); d < best) { best = d; nearest = &u; }
+        for (int i = 0; i < SoundSet::maxSounds; ++i)
+            if (const auto* u = picture.unit (i))
+                if (const float d = place (u->position).getDistanceFrom (mouse); d < best) { best = d; nearest = u; }
         if (nearest == nullptr) return {};
         return juce::String (nearest->name.empty() ? "built-in" : nearest->name) + "  " + juce::String (juce::roundToInt (nearest->hz)) + " Hz, "
              + juce::String ((float) nearest->samples.size() / SoundBank::sampleRate, 2) + " s";
     }
 
+    // Call after changing the picture: remembers where everyone was, for the trails.
+    void follow()
+    {
+        if (picture.serial == lastSerial) return;
+        lastSerial = picture.serial;
+        now = (now + 1) % trailLength;
+        for (size_t i = 0; i < trails.size(); ++i)
+        {
+            const auto& a = picture.world.agents[i];
+            // A newcomer in this slot starts a trail of its own.
+            if (! a.alive || ! wasAlive[i] || (a.position - trails[i][(now + trailLength - 1) % trailLength]).length() > 0.3f) trails[i].fill (a.position);
+            trails[i][now] = a.position;
+            wasAlive[i] = a.alive;
+
+            const float loud = picture.voices[i].loudness;
+            ripples[i].age += 1.0f / 36.0f;
+            if (a.alive && loud > ripples[i].loud + 0.25f) ripples[i] = { 0.0f, loud, a.position };
+            ripples[i].loud = loud;
+        }
+    }
+
     void paint (juce::Graphics& g) override
     {
-        auto area = getLocalBounds().toFloat();
-        g.setColour (look::panel);
-        g.fillRoundedRectangle (area, 6.0f);
         const auto circle = [] (juce::Point<float> c, float radius) { return juce::Rectangle<float> (radius * 2, radius * 2).withCentre (c); };
-
-        g.setColour (look::dim.withAlpha (0.25f));
-        g.drawEllipse (circle (area.getCentre(), scale()), 1.0f);
+        const auto middle = place ({});
+        g.fillAll (look::background);
         if (picture.habitat == nullptr) return;
 
-        const auto& units = picture.habitat->bank->units;
-        for (size_t i = 0; i < units.size(); ++i)
+        // The light of the season, and a sun that goes once round the horizon every year.
+        const auto light = Landscape::season (picture.yearPhase);
+        const float turn = juce::MathConstants<float>::twoPi * picture.yearPhase, reach = scale();
+        const auto sun = middle.translated (-std::cos (turn) * reach * 1.25f, -std::sin (turn) * reach * 0.95f);
+        g.setGradientFill ({ light.withAlpha (0.10f), middle.x, middle.y, light.withAlpha (0.0f), middle.x, middle.y + reach * 1.9f, true });
+        g.fillAll();
+        g.setGradientFill ({ light.withAlpha (0.26f), sun.x, sun.y, light.withAlpha (0.0f), sun.x, sun.y + reach * 1.1f, true });
+        g.fillAll();
+
+        if (land.needs (picture.habitat, getLocalBounds()))
+            land.make (picture.habitat, getLocalBounds(), *picture.habitat->bank, middle, scale());
+        land.draw (g);
+
+        for (int i = 0; i < SoundSet::maxSounds; ++i)
         {
-            const auto& u = units[i];
-            g.setColour (look::species[(size_t) u.pool].withAlpha (picture.world.ripe[i] ? 0.55f : 0.12f));
-            g.fillRect (circle (place (u.position), 2.0f));
+            const auto* u = picture.unit (i);
+            if (u == nullptr) continue;
+            const bool ripe = picture.world.ripe[(size_t) i];
+            const auto at = place (u->position);
+            const auto colour = look::species[(size_t) u->pool];
+            g.setColour (colour.withAlpha (ripe ? 0.75f : 0.16f));
+            g.fillEllipse (circle (at, ripe ? 2.2f : 1.4f));
+            if (i >= SoundBank::maxUnits) // caught live
+            {
+                g.setColour (look::text.withAlpha (ripe ? 0.9f : 0.3f));
+                g.drawEllipse (circle (at, 5.0f), 1.0f);
+            }
+        }
+
+        // Calls spread like rings on water.
+        for (size_t i = 0; i < ripples.size(); ++i)
+            if (const auto& r = ripples[i]; r.age < 1.0f)
+            {
+                g.setColour (look::species[i / World::perSpecies].withAlpha (0.45f * (1.0f - r.age) * (1.0f - r.age)));
+                g.drawEllipse (circle (place (r.from), 8.0f + 44.0f * std::sqrt (r.age)), 1.2f);
+            }
+
+        const auto& agents = picture.world.agents;
+        for (size_t i = 0; i < agents.size(); ++i)
+        {
+            if (! agents[i].alive) continue;
+            for (size_t k = 3; k < trailLength; k += 4) // six strokes, getting thinner and fainter
+            {
+                const auto a = trails[i][(now + k - 2) % trailLength], b = trails[i][(now + juce::jmin (k + 2, trailLength)) % trailLength];
+                g.setColour (look::species[i / World::perSpecies].withAlpha (0.35f * (float) k / (float) trailLength));
+                g.drawLine ({ place (a), place (b) }, 2.2f * (float) k / (float) trailLength);
+            }
         }
 
         // Who is modulating whom.
-        const auto& agents = picture.world.agents;
         for (size_t i = 0; i < agents.size(); ++i)
             if (const auto& v = picture.voices[i]; agents[i].alive && v.listeningTo >= 0 && agents[(size_t) v.listeningTo].alive)
             {
@@ -93,23 +164,53 @@ public:
             if (! a.alive) continue;
             const auto species = look::species[i / World::perSpecies];
             const auto at = place (a.position);
-            const float radius = 3.0f + 6.0f * juce::jlimit (0.0f, 1.3f, a.health / World::fullHealth);
-            const float faded = 1.0f - 0.5f * juce::jmin (1.0f, a.age / a.lifespan);
+            const float near = 1.0f + 0.35f * a.position.z;
+            const float radius = near * (3.0f + 6.0f * juce::jlimit (0.0f, 1.3f, a.health / World::fullHealth));
+            const float strength = (1.0f - 0.5f * juce::jmin (1.0f, a.age / a.lifespan)) * juce::jlimit (0.5f, 1.0f, 0.75f + 0.3f * a.position.z);
 
-            g.setColour (species.withAlpha (0.35f * juce::jlimit (0.0f, 1.0f, picture.voices[i].loudness)));
-            g.fillEllipse (circle (at, radius + 10.0f));
-            g.setColour (species.withAlpha (0.5f * faded));
-            g.drawLine ({ at, place (a.position - a.velocity * 0.6f) }, 1.5f);
-            g.setColour (look::species[(size_t) units[(size_t) a.sound].pool].interpolatedWith (look::species[(size_t) units[(size_t) a.meal].pool], a.digestion).withMultipliedAlpha (faded));
-            g.fillEllipse (circle (at, radius * 0.6f));
-            g.setColour (species.withMultipliedAlpha (faded));
-            g.drawEllipse (circle (at, radius), 1.8f);
+            const float loud = juce::jlimit (0.0f, 1.0f, picture.voices[i].loudness);
+            if (loud > 0.02f)
+            {
+                g.setOpacity (0.9f * loud);
+                g.drawImage (glow[i / World::perSpecies], circle (at, radius + 12.0f + 14.0f * loud));
+            }
+            const auto *voice = picture.unit (a.sound), *meal = picture.unit (a.meal);
+            if (voice != nullptr)
+            {
+                const auto from = look::species[(size_t) voice->pool];
+                g.setColour ((meal == nullptr ? from : from.interpolatedWith (look::species[(size_t) meal->pool], a.digestion)).withAlpha (strength));
+                g.fillEllipse (circle (at, radius * 0.6f));
+            }
+            g.setColour (species.withAlpha (strength));
+            g.drawEllipse (circle (at, radius), 1.6f);
         }
     }
 
 private:
-    float scale() const { return juce::jmin ((float) getWidth() / 2.3f, (float) getHeight() / 2.1f); }
-    juce::Point<float> place (auspex::Vec3 v) const { return { (float) getWidth() * 0.5f + v.x * scale(), (float) getHeight() * 0.5f - v.y * scale() }; }
+    // The world sits in the part no panel covers; the land carries on behind them.
+    float scale() const { return juce::jmin ((float) open.getWidth() / 2.1f, (float) open.getHeight() / 2.1f); }
+    juce::Point<float> place (auspex::Vec3 v) const { return open.toFloat().getCentre().translated (v.x * scale(), -v.y * scale()); }
+
+    static juce::Image makeGlow (juce::Colour c)
+    {
+        juce::Image image (juce::Image::ARGB, 96, 96, true);
+        juce::Graphics g (image);
+        juce::ColourGradient fade (c.withAlpha (0.75f), 48, 48, c.withAlpha (0.0f), 48, 0, true);
+        fade.addColour (0.45, c.withAlpha (0.25f));
+        g.setGradientFill (fade);
+        g.fillAll();
+        return image;
+    }
+
+    static constexpr size_t trailLength = 24;
+    struct Ripple { float age = 1, loud = 0; auspex::Vec3 from; };
+    std::array<Ripple, World::numAgents> ripples;
+    Landscape land;
+    std::array<std::array<auspex::Vec3, trailLength>, World::numAgents> trails {};
+    std::array<bool, World::numAgents> wasAlive {};
+    size_t now = 0;
+    juce::uint32 lastSerial = 0;
+    const std::array<juce::Image, 3> glow { makeGlow (look::species[0]), makeGlow (look::species[1]), makeGlow (look::species[2]) };
 };
 
 // Populations over time.
@@ -127,25 +228,32 @@ public:
         for (size_t i = 0; i < p.world.agents.size(); ++i) point[i / World::perSpecies] += p.world.agents[i].alive;
     }
 
+    // A river, as wide as the world is full, with a current for each species.
     void paint (juce::Graphics& g) override
     {
-        auto area = getLocalBounds().toFloat();
-        g.setColour (look::panel);
-        g.fillRoundedRectangle (area, 6.0f);
-        area.reduce (10.0f, 8.0f);
+        const auto area = getLocalBounds().toFloat().reduced (0.0f, 3.0f);
         const int shown = (int) juce::jmin (count, points.size());
         if (shown < 2) return;
-        for (size_t s = 0; s < 3; ++s)
+        const auto at = [&] (int i) -> const std::array<int, 3>& { return points[(count - (size_t) shown + (size_t) i) % points.size()]; };
+        int most = 30;
+        for (int i = 0; i < shown; ++i) most = juce::jmax (most, at (i)[0] + at (i)[1] + at (i)[2]);
+        const float each = area.getHeight() / (float) most;
+        const auto edge = [&] (int i, int s) // the upper bank of current s
+        {
+            const auto& n = at (i);
+            float y = area.getCentreY() - 0.5f * each * (float) (n[0] + n[1] + n[2]);
+            for (int k = 0; k < s; ++k) y += each * (float) n[(size_t) (2 - k)]; // the highest voices on top
+            return juce::Point<float> (area.getX() + area.getWidth() * (float) i / (float) (shown - 1), y);
+        };
+        for (int s = 0; s < 3; ++s)
         {
             juce::Path path;
-            for (int i = 0; i < shown; ++i)
-            {
-                const int n = points[(count - (size_t) shown + (size_t) i) % points.size()][s];
-                const juce::Point<float> at (area.getX() + area.getWidth() * (float) i / (float) (shown - 1), area.getBottom() - area.getHeight() * (float) n / World::perSpecies);
-                i == 0 ? path.startNewSubPath (at) : path.lineTo (at);
-            }
-            g.setColour (look::species[s]);
-            g.strokePath (path, juce::PathStrokeType (1.5f));
+            path.startNewSubPath (edge (0, s));
+            for (int i = 1; i < shown; ++i) path.lineTo (edge (i, s));
+            for (int i = shown; --i >= 0;) path.lineTo (edge (i, s + 1));
+            path.closeSubPath();
+            g.setColour (look::species[(size_t) (2 - s)].withAlpha (0.55f));
+            g.fillPath (path);
         }
     }
 
@@ -155,42 +263,46 @@ private:
     juce::int64 lastDay = -1;
 };
 
-// What the agents hear: how full each half octave is, low at the bottom. The dots are the agents, where each now sings.
-class NicheView : public juce::Component
+// The sound of the world as it scrolls by, each species in its own colour, and at the right edge the agents, each at the pitch where it now sings.
+class NicheView : public juce::Component, public juce::SettableTooltipClient
 {
 public:
+    NicheView() { setTooltip ("What the world sounds like, low to high. Colours are species; white is where they sing on top of each other. The dots are the agents now."); }
+
     Picture picture;
+    Spectrogram spectrum;
+
+    void resized() override { spectrum.fit (getLocalBounds().toFloat().reduced (10.0f, 8.0f).withTrimmedTop (20.0f).withTrimmedRight (56.0f)); }
 
     void paint (juce::Graphics& g) override
     {
         auto area = getLocalBounds().toFloat();
-        g.setColour (look::panel);
-        g.fillRoundedRectangle (area, 6.0f);
+        g.setColour (look::background.withAlpha (0.72f));
+        g.fillRoundedRectangle (area, 10.0f);
         area.reduce (10.0f, 8.0f);
-        g.setFont (13.0f);
+        g.setFont (AuspexLook::font (13.0f));
         g.setColour (look::dim);
-        g.drawText ("Who sings where", area.removeFromTop (18.0f), juce::Justification::left);
+        g.drawText ("Who sings where", area.removeFromTop (20.0f), juce::Justification::left);
 
+        const auto now = area.removeFromRight (56.0f);
+        spectrum.draw (g, area);
         const float step = area.getHeight() / (float) auspex::Hearing::numBands;
-        for (int b = 0; b < auspex::Hearing::numBands; ++b)
+        g.setFont (AuspexLook::font (11.0f));
+        for (int b = 0; b < auspex::Hearing::numBands; b += 4)
         {
-            const float y = area.getBottom() - step * (float) (b + 1);
-            g.setColour (look::text.withAlpha (0.16f));
-            g.fillRect (area.getX(), y + 1.0f, area.getWidth() * juce::jmin (1.0f, 3.0f * picture.bands[(size_t) b]), step - 2.0f);
-            if (b % 4 == 0)
-            {
-                const float hz = auspex::Hearing::centre (b);
-                g.setColour (look::dim);
-                g.drawText (hz < 1000 ? juce::String ((int) hz) : juce::String (hz / 1000, 1) + "k", area.withY (y).withHeight (step), juce::Justification::right);
-            }
+            const float hz = auspex::Hearing::centre (b), y = area.getBottom() - step * ((float) b + 0.5f);
+            g.setColour (look::text.withAlpha (0.08f));
+            g.fillRect (area.getX(), y, area.getWidth(), 1.0f);
+            g.setColour (look::text.withAlpha (0.6f));
+            g.drawText (hz < 1000 ? juce::String ((int) hz) + " Hz" : juce::String (hz / 1000, 1) + " kHz", area.withY (y - 15.0f).withHeight (14.0f).withTrimmedLeft (4), juce::Justification::left);
         }
         for (size_t i = 0; i < picture.voices.size(); ++i)
         {
             if (! picture.world.agents[i].alive) continue;
-            const float y = area.getBottom() - step * (picture.voices[i].band + 0.5f);
-            const float x = area.getX() + 6.0f + (area.getWidth() - 46.0f) * (float) i / (float) picture.voices.size();
-            const float radius = 2.0f + 3.0f * juce::jlimit (0.0f, 1.0f, picture.voices[i].loudness);
-            g.setColour (look::species[i / World::perSpecies]);
+            const float y = now.getBottom() - step * (picture.voices[i].band + 0.5f);
+            const float x = now.getX() + 8.0f + (now.getWidth() - 14.0f) * (float) (i * 29 % picture.voices.size()) / (float) picture.voices.size();
+            const float loud = juce::jlimit (0.0f, 1.0f, picture.voices[i].loudness), radius = 1.8f + 3.0f * loud;
+            g.setColour (look::species[i / World::perSpecies].withAlpha (0.5f + 0.5f * loud));
             g.fillEllipse (juce::Rectangle<float> (radius * 2, radius * 2).withCentre ({ x, y }));
         }
     }
@@ -204,6 +316,8 @@ public:
         : current (std::make_unique<Habitat> (std::make_shared<const SoundBank> (SoundBank::builtIn()), seed, "Built-in sounds", juce::File())), playing (current.get()), firstSeed (seed)
     {
         add (life, "timeSpeed", "World speed", 0.1, 400.0, 1.0, 10.0, "World seconds per second. Above about 50 the agents' calls become tones; at 400 a year lasts under a second.", timeSpeed);
+        add (life, "agents", "Agents", 12.0, 144.0, 96.0, 72.0, "The most agents the world has room for, a third for each species. Food grows with it. Turned down, the world thins out as agents die.", agents);
+        life.getLast()->setWhole (3.0);
         add (life, "food", "Food", 0.0, 4.0, 1.0, 1.0, "How fast eaten sounds grow back. The seasons still apply.", food);
         add (life, "hunger", "Hunger", 0.0, 4.0, 1.0, 1.0, "How fast health drains.", hunger);
         add (life, "predation", "Predation", 0.0, 3.0, 1.0, 1.0, "How hard the species hunt each other. A killer takes on its victim's voice.", predation);
@@ -211,11 +325,20 @@ public:
         add (life, "sync", "Sync", 0.0, 4.0, 1.0, 1.0, "Fireflies: how strongly neighbours of a species pull their calls together.", sync);
         add (life, "digestion", "Digestion", 0.0, 1.0, 0.35, 0.35, "How much of an agent's voice one meal replaces. 0: it keeps the sound it was born with.", digestion);
 
-        add (grain, "grainMs", "Grain size (ms)", 0.1, 200.0, 25.0, 15.0, "Health shortens it, genes vary it.", grainMs);
-        add (grain, "grainHz", "Grain rate (Hz)", 1.0, 4000.0, 40.0, 100.0, "Grains per second in each stream; low species run at half, high at double. Fast and steady is heard as a pitch.", grainHz);
+        add (life, "taste", "Taste", 0.0, 1.0, 0.7, 0.5, "0: every sound feeds alike. Up: agents born picky seek the timbres they like and thrive on them; children inherit the taste.", taste);
+        add (life, "huntByEar", "Hunt by ear", 0.0, 1.0, 0.5, 0.5, "0: hunters see. 1: they find mostly those who call, but the silent hardly breed.", huntByEar);
+
+        add (grain, "grainMs", "Size (ms)", 0.1, 200.0, 25.0, 15.0, "Health shortens it, genes vary it.", grainMs);
+        add (grain, "grainHz", "Rate (Hz)", 1.0, 4000.0, 40.0, 100.0, "Grains per second in each stream; low species run at half, high at double. Fast and steady is heard as a pitch.", grainHz);
         add (grain, "irregular", "Irregular", 0.0, 1.0, 0.25, 0.5, "0: a steady pulse. 1: random onsets.", irregular);
         add (grain, "shape", "Shape", 0.0, 1.0, 0.4, 0.5, "Where each grain peaks. 0 percussive, 0.5 symmetrical, 1 reversed.", shape);
         add (grain, "level", "Level", 0.0, 1.0, 0.5, 0.5, "Output level.", level);
+
+        add (voice, "song", "Song", 0.0, 1.0, 0.8, 0.5, "0: single calls. Up: whole phrases. Children inherit them, neighbours learn from each other with small mistakes, and groups drift into dialects.", song);
+        add (voice, "body", "Body", 0.0, 1.0, 0.5, 0.5, "Each agent sings through three resonances of its own, like a throat or a shell. Size, shape and ring are inherited, so families keep a voice.", body);
+
+        add (around, "space", "Space", 0.0, 1.0, 0.3, 0.5, "How much of the place is heard. Far agents are duller and send more into it. The agents hear it too.", space);
+        add (around, "decay", "Decay (s)", 0.2, 12.0, 2.0, 2.5, "How long the place rings.", decay);
 
         add (touch, "toPitch", "> Pitch (oct)", 0.0, 4.0, 0.6, 1.0, "The agent it listens to bends its reading speed, sample by sample.", toPitch);
         add (touch, "toPosition", "> Position (ms)", 0.0, 20.0, 0.0, 2.0, "The other agent shakes its read head: phase modulation of the recorded sound.", toPosition);
@@ -226,7 +349,12 @@ public:
 
         add (niche, "findGap", "Find a gap", 0.0, 1.0, 0.5, 0.5, "Agents listen while they are silent and move their pitch towards quieter bands. Children inherit the place; clear callers have more young.", findGap);
         add (niche, "giveWay", "Give way", 0.0, 1.0, 0.3, 0.5, "How readily an agent holds its call back while its band is busy. Works against Sync.", giveWay);
-
+        for (auto* k : life) k->setAccent (look::species[1]);
+        for (auto* k : niche) k->setAccent (look::text);
+        for (auto* k : grain) k->setAccent (look::species[0]);
+        for (auto* k : voice) k->setAccent (look::species[1]);
+        for (auto* k : around) k->setAccent (look::text);
+        for (auto* k : touch) k->setAccent (look::species[2]);
 
         listenBox.addItemList ({ "Nearest", "Kin", "Prey", "Predator", "By genes" }, 1);
         listenBox.setSelectedId (1, juce::dontSendNotification);
@@ -239,8 +367,11 @@ public:
         addAndMakeVisible (history);
 
         sound.setClickingTogglesState (true);
-        sound.setColour (juce::TextButton::buttonOnColourId, look::species[1].darker (0.4f));
         sound.onClick = [this] { soundOn = sound.getToggleState(); };
+        listen.setTooltip ("Sounds in the room become food. Use headphones, or the world will also hear itself. Nothing from the microphone is saved to disk.");
+        listen.setColour (juce::TextButton::buttonOnColourId, look::species[0]);
+        listen.onClick = [this] { setListening (! listening, true); };
+        addAndMakeVisible (listen);
         restart.setTooltip ("A new world with new agents.");
         restart.onClick = [this] { restartRequested = true; };
         returns.setToggleState (true, juce::dontSendNotification);
@@ -256,7 +387,7 @@ public:
         };
         addAndMakeVisible (loadButton);
         record.setTooltip ("Record to a WAV file in Music/Auspex. It records even while Sound is off.");
-        record.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffb8433c));
+        record.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffe5675c));
         record.onClick = [this] { toggleRecording(); };
         addAndMakeVisible (record);
         save.setTooltip ("Save this moment: the world exactly as it is now, every knob, and which sounds it uses.");
@@ -279,8 +410,8 @@ public:
         addAndMakeVisible (restart);
         addAndMakeVisible (returns);
         addAndMakeVisible (setup);
-        status.setColour (juce::Label::textColourId, look::text);
-        addAndMakeVisible (status);
+        soundsLabel.setFont (AuspexLook::font (13.0f));
+        mic.live (current);
 
         setSize (1120, 880);
         if (openAudio) setAudioChannels (0, 2);
@@ -291,6 +422,7 @@ public:
     {
         loader.removeAllJobs (true, 20000);
         shutdownAudio();
+        mic.stop();
         recorder.stop();
     }
 
@@ -331,6 +463,38 @@ public:
         arriving = incoming.get();
     }
 
+    // ---- Microphone ----
+    void setListening (bool on, bool withDevice)
+    {
+        listening = on;
+        listen.setToggleState (on, juce::dontSendNotification);
+        silentFor = 0;
+        if (! withDevice) return;
+        if (on) mic.start();
+        // The microphone is only open while Listen is on. macOS asks for permission the first time.
+        const auto state = deviceManager.createStateXml();
+        setAudioChannels (on ? 1 : 0, 2, state.get());
+        if (on)
+        {
+            auto s = deviceManager.getAudioDeviceSetup();
+            if (auto* type = deviceManager.getCurrentDeviceTypeObject(); type != nullptr && s.inputDeviceName.isEmpty())
+            {
+                s.inputDeviceName = type->getDeviceNames (true)[type->getDefaultDeviceIndex (true)];
+                s.useDefaultInputChannels = true;
+                deviceManager.setAudioDeviceSetup (s, true);
+            }
+            const auto* device = deviceManager.getCurrentAudioDevice();
+            if (device == nullptr || device->getActiveInputChannels().isZero()) say ("No microphone found: choose one in Audio setup");
+        }
+        else mic.stop();
+    }
+
+    void say (const juce::String& text) { soundsLabel.setText (text, juce::dontSendNotification); }
+
+    const auto& liveSounds() const { return view.picture.live; }
+
+    Microphone mic;
+
     // ---- Presets ----
     static juce::File home() { return juce::File::getSpecialLocation (juce::File::userMusicDirectory).getChildFile ("Auspex"); }
 
@@ -352,6 +516,8 @@ public:
     // Sets the knobs and puts a new habitat at the saved moment. If the sounds are no longer the same ones, its own fresh world stays.
     void apply (const Preset& p, Habitat& habitat)
     {
+        // Presets from before these knobs should still sound as they did.
+        for (const auto& [id, value] : { std::pair { "agents", 48.0 }, { "song", 0.0 }, { "body", 0.0 }, { "space", 0.0 } }) knobs[id]->setValue (value);
         for (const auto& [id, value] : p.knobs)
             if (const auto knob = knobs.find (id); knob != knobs.end()) knob->second->setValue (value);
         listenBox.setSelectedId (p.listenTo + 1, juce::sendNotificationSync);
@@ -462,6 +628,8 @@ public:
         juce::ScopedNoDenormals noDenormals;
         if (restartRequested.exchange (false)) playing->engine.restart (nextSeed());
 
+        if (listening && info.buffer->getNumChannels() > 0) mic.push (info.buffer->getReadPointer (0, info.startSample), info.numSamples, sampleRate);
+
         const auto p = readParams();
         const float fade = (float) (1.0 / (0.03 * sampleRate));
         const int channels = info.buffer->getNumChannels();
@@ -478,6 +646,8 @@ public:
 
             tape[0][(size_t) taped] = l;
             tape[1][(size_t) taped] = r;
+            const auto& chorus = playing->engine.getChorus();
+            for (size_t s = 0; s < 3; ++s) choir[s][(size_t) taped] = chorus[s] * change;
             if (++taped == (int) tape[0].size()) writeTape();
 
             if (channels > 1)
@@ -501,13 +671,22 @@ public:
     void refresh()
     {
         view.picture = pictures.read();
+        if (view.picture.serial != lastSerial)
+        {
+            lastSerial = view.picture.serial;
+            for (auto* h : { current.get(), incoming.get() })
+                if (h != nullptr && h == view.picture.habitat) h->forget (view.picture.live);
+        }
+        view.follow();
         nicheView.picture = view.picture;
+        nicheView.spectrum.update (sampleRate);
         if (incoming != nullptr && view.picture.habitat == incoming.get()) // the audio thread has left the old habitat
         {
             current = std::move (incoming);
             incoming = nullptr;
             describing = nullptr;
             busy = false;
+            mic.live (current);
         }
         if (! busy && view.picture.habitat != nullptr && describing != view.picture.habitat)
         {
@@ -517,15 +696,13 @@ public:
         }
         history.add (view.picture);
 
-        const auto& p = view.picture;
-        std::array<int, 3> living {};
-        for (size_t i = 0; i < p.world.agents.size(); ++i) living[i / World::perSpecies] += p.world.agents[i].alive;
-        const auto& c = p.world.counters;
-        status.setText ("Year " + juce::String ((int) (p.day / World::daysPerYear) + 1) + "  " + World::seasonName (p.yearPhase)
-                            + "     low " + juce::String (living[0]) + "  mid " + juce::String (living[1]) + "  high " + juce::String (living[2])
-                            + "     born " + juce::String (c.births) + "  hunted " + juce::String (c.hunted) + "  starved " + juce::String (c.starved)
-                            + "  old age " + juce::String (c.oldAge) + "     CPU " + juce::String (juce::roundToInt (100.0 * cpu.getLoadAsProportion())) + "%",
-                        juce::dontSendNotification);
+        if (listening)
+        {
+            // Exact silence means macOS is withholding the microphone.
+            silentFor = mic.getLevel() > 0 ? 0 : silentFor + 1;
+            if (silentFor == 120) say ("No sound from the microphone: check System Settings, Privacy & Security, Microphone");
+        }
+        repaint (statusArea);
         if (recorder.isRecording())
         {
             const int t = (int) recorder.seconds();
@@ -539,12 +716,63 @@ public:
     void paint (juce::Graphics& g) override
     {
         g.fillAll (look::background);
-        g.setColour (look::dim);
-        g.setFont (14.0f);
-        g.drawText ("LIFE", lifeTitle, juce::Justification::left);
-        g.drawText ("GRAINS", grainTitle, juce::Justification::left);
-        g.drawText ("NICHE", nicheTitle, juce::Justification::left);
-        g.drawText ("AGENTS MODULATE EACH OTHER, listening to", touchTitle, juce::Justification::left);
+        g.setFont (AuspexLook::font (22.0f, true));
+        g.setColour (look::text);
+        g.drawText ("auspex", nameArea, juce::Justification::centredLeft);
+        paintStatus (g);
+
+        for (const auto& [title, area, colour] : { std::tuple { "LIFE", lifeArea, look::species[1] }, { "NICHE", nicheArea, look::text }, { "GRAINS", grainArea, look::species[0] }, { "VOICE", voiceArea, look::species[1] }, { "PLACE", aroundArea, look::text },
+                                                   { "MODULATION     listening to", touchArea, look::species[2] } })
+        {
+            g.setColour (look::panel);
+            g.fillRoundedRectangle (area.toFloat(), 10.0f);
+            g.setColour (colour);
+            g.setFont (AuspexLook::font (12.0f, true));
+            g.drawText (title, area.withHeight (28).withTrimmedLeft (14), juce::Justification::centredLeft);
+        }
+    }
+
+    void paintStatus (juce::Graphics& g)
+    {
+        const auto& p = view.picture;
+        auto r = statusArea.toFloat();
+        const auto write = [&] (const juce::String& text, juce::Colour colour, float gap)
+        {
+            const auto font = AuspexLook::font (14.0f);
+            const float width = juce::GlyphArrangement::getStringWidth (font, text) + 2.0f;
+            g.setFont (font);
+            g.setColour (colour);
+            g.drawText (text, r.removeFromLeft (width), juce::Justification::centredLeft, false);
+            r.removeFromLeft (gap);
+        };
+        write (juce::String (World::seasonName (p.yearPhase)) + ", year " + juce::String ((int) (p.day / World::daysPerYear) + 1), look::text, 20);
+        std::array<int, 3> living {};
+        for (size_t i = 0; i < p.world.agents.size(); ++i) living[i / World::perSpecies] += p.world.agents[i].alive;
+        for (size_t s = 0; s < 3; ++s)
+        {
+            g.setColour (look::species[s]);
+            g.fillEllipse (juce::Rectangle<float> (9, 9).withCentre ({ r.getX() + 5, r.getCentreY() }));
+            r.removeFromLeft (15);
+            write (juce::String (living[s]), look::text, 12);
+        }
+        r.removeFromLeft (8);
+        const auto& c = p.world.counters;
+        for (const auto& [name, n] : { std::pair { "born", c.births }, { "hunted", c.hunted }, { "starved", c.starved }, { "old age", c.oldAge } })
+        {
+            write (name, look::dim, 4);
+            write (juce::String (n), look::text, 14);
+        }
+        write ("CPU", look::dim, 4);
+        write (juce::String (juce::roundToInt (100.0 * cpu.getLoadAsProportion())) + "%", look::text, 14);
+        if (! listening) return;
+        write ("mic", look::species[0], 6);
+        const auto meter = juce::Rectangle<float> (r.getX(), r.getCentreY() - 2, 50, 4);
+        g.setColour (look::line);
+        g.fillRoundedRectangle (meter, 2);
+        g.setColour (look::species[0]);
+        g.fillRoundedRectangle (meter.withWidth (50 * juce::jlimit (0.0f, 1.0f, 1.0f + juce::Decibels::gainToDecibels (mic.getLevel(), -60.0f) / 60.0f)), 2);
+        r.removeFromLeft (58);
+        write ("caught " + juce::String (mic.numCaught()), look::text, 0);
     }
 
     void resized() override
@@ -552,40 +780,50 @@ public:
         auto r = getLocalBounds().reduced (14);
         auto top = r.removeFromTop (30);
         const auto place = [&top] (juce::Component& c, int width) { c.setBounds (top.removeFromLeft (width)); top.removeFromLeft (8); };
-        place (sound, 80);
+        nameArea = top.removeFromLeft (92);
+        place (sound, 76);
+        place (listen, 76);
         place (record, 80);
-        place (restart, 90);
-        place (loadButton, 100);
-        place (save, 100);
-        place (presetBox, 210);
-        place (returns, 130);
-        setup.setBounds (top.removeFromRight (100));
-        auto line = r.removeFromTop (28);
-        soundsLabel.setBounds (line.removeFromRight (line.getWidth() * 2 / 5));
-        status.setBounds (line);
-        r.removeFromTop (4);
+        top.removeFromLeft (12);
+        place (restart, 96);
+        place (loadButton, 106);
+        place (save, 116);
+        place (presetBox, 170);
+        setup.setBounds (top.removeFromRight (106));
+        auto line = r.removeFromTop (32);
+        soundsLabel.setBounds (line.removeFromRight (line.getWidth() * 3 / 10));
+        statusArea = line;
 
-        constexpr int title = 22, rowHeight = 124;
-        auto second = r.removeFromBottom (rowHeight), first = r.removeFromBottom (rowHeight);
-        auto left = first.removeFromLeft (first.getWidth() * 7 / 9);
-        lifeTitle = left.removeFromTop (title);
-        nicheTitle = first.removeFromTop (title);
-        layout (left, life);
-        layout (first, niche);
+        constexpr int title = 28, rowHeight = 132, gap = 8;
+        auto second = r.removeFromBottom (rowHeight);
+        r.removeFromBottom (gap);
+        auto first = r.removeFromBottom (rowHeight);
+        r.removeFromBottom (gap);
+        const auto fill = [] (juce::Rectangle<int> area, juce::OwnedArray<Knob>& row) { layout (area.withTrimmedTop (title).reduced (6, 0).withTrimmedBottom (6), row); };
 
-        left = second.removeFromLeft (second.getWidth() / 2);
-        grainTitle = left.removeFromTop (title);
-        touchTitle = second.removeFromTop (title);
-        listenBox.setBounds (touchTitle.withTrimmedLeft (300).withWidth (120).reduced (0, 1));
-        layout (left, grain);
-        layout (second, touch);
+        const int unit = first.getWidth() / 14;
+        lifeArea = first.removeFromLeft (unit * 10);
+        nicheArea = first.removeFromLeft (unit * 2).withTrimmedLeft (gap);
+        aroundArea = first.withTrimmedLeft (gap);
+        fill (aroundArea, around);
+        fill (lifeArea, life);
+        fill (nicheArea, niche);
+        returns.setBounds (lifeArea.withHeight (title).removeFromRight (140));
 
-        r.removeFromBottom (4);
-        history.setBounds (r.removeFromBottom (60));
-        r.removeFromBottom (8);
-        nicheView.setBounds (r.removeFromRight (250));
-        r.removeFromRight (8);
-        view.setBounds (r);
+        grainArea = second.removeFromLeft (second.getWidth() * 5 / 12);
+        voiceArea = second.removeFromLeft (second.getWidth() * 2 / 7).withTrimmedLeft (gap);
+        fill (voiceArea, voice);
+        touchArea = second.withTrimmedLeft (gap);
+        fill (grainArea, grain);
+        fill (touchArea, touch);
+        listenBox.setBounds (touchArea.withHeight (title).withTrimmedLeft (190).withWidth (120).reduced (0, 3));
+
+        // The land runs from edge to edge; the spectrogram and the river lie on top of it.
+        view.setBounds (r.withX (0).withWidth (getWidth()));
+        auto free = r.withPosition (r.getX(), 0);
+        nicheView.setBounds (r.removeFromRight (juce::jmax (330, r.getWidth() * 3 / 10)).withTrimmedBottom (4));
+        history.setBounds (r.removeFromBottom (54));
+        view.open = free.withWidth (r.getWidth()).withHeight (r.getHeight());
     }
 
 private:
@@ -604,12 +842,19 @@ private:
     {
         auspex::WorldEngineParams p;
         p.world.food = food;
+        p.world.room = juce::roundToInt (agents.load() / 3.0f);
         p.world.hunger = hunger;
         p.world.predation = predation;
         p.world.flocking = flocking;
         p.world.sync = sync;
         p.world.digestion = digestion;
+        p.world.taste = taste;
+        p.world.huntByEar = huntByEar;
         p.world.speciesReturn = speciesReturn;
+        p.world.song = song;
+        p.body = body;
+        p.space = space;
+        p.decay = decay;
         p.timeSpeed = timeSpeed;
         p.level = level;
         p.grainMs = grainMs;
@@ -638,6 +883,8 @@ private:
         p.yearPhase = world.yearPhase();
         for (int i = 0; i < World::numAgents; ++i) p.voices[(size_t) i] = { engine.loudness (i), engine.bandOf (i), engine.linkDepth (i), engine.listeningTo (i) };
         p.bands = engine.getHearing().share;
+        p.live = world.sounds.live;
+        p.serial = ++pictureCount;
         pictures.publish();
     }
 
@@ -645,16 +892,17 @@ private:
     {
         const float* const channels[] { tape[0].data(), tape[1].data() };
         if (taped > 0) recorder.write (channels, taped);
+        nicheView.spectrum.push (choir, taped);
         taped = 0;
     }
 
     void showSetup()
     {
-        auto selector = std::make_unique<juce::AudioDeviceSelectorComponent> (deviceManager, 0, 0, 1, 2, false, false, true, false);
+        auto selector = std::make_unique<juce::AudioDeviceSelectorComponent> (deviceManager, 0, listening ? 1 : 0, 1, 2, false, false, true, false);
         selector->setSize (460, 320);
         juce::DialogWindow::LaunchOptions o;
         o.content.setOwned (selector.release());
-        o.dialogTitle = "Audio output";
+        o.dialogTitle = "Audio setup";
         o.dialogBackgroundColour = look::panel;
         o.launchAsync();
     }
@@ -671,15 +919,16 @@ private:
     const juce::uint32 firstSeed;
     std::atomic<juce::uint32> worldNumber { 0 };
 
-    std::atomic<float> timeSpeed, food, hunger, predation, flocking, sync, digestion;
-    std::atomic<float> grainMs, grainHz, irregular, shape, level, toPitch, toPosition, toOnsets, toLevel, genes;
+    std::atomic<float> timeSpeed, agents, food, hunger, predation, flocking, sync, digestion, taste, huntByEar;
+    std::atomic<float> grainMs, grainHz, irregular, shape, level, toPitch, toPosition, toOnsets, toLevel, genes, song, body, space, decay;
     std::atomic<float> findGap, giveWay;
     std::atomic<int> listenTo { 0 };
-    std::atomic<bool> speciesReturn { true }, restartRequested { false }, soundOn { false };
+    std::atomic<bool> speciesReturn { true }, restartRequested { false }, soundOn { false }, listening { false };
 
     double sampleRate = 48000.0, sincePicture = 0;
     float gate = 0.0f, change = 1.0f;
     std::array<std::array<float, 512>, 2> tape {};
+    std::array<std::array<float, 512>, 3> choir {}; // each species on its own, for the spectrogram
     int taped = 0;
     Latest<Picture> pictures;
     juce::AudioProcessLoadMeasurer cpu;
@@ -688,15 +937,17 @@ private:
     NicheView nicheView;
     History history;
     std::map<juce::String, Knob*> knobs; // by preset name
-    juce::OwnedArray<Knob> life, grain, niche, touch;
+    juce::OwnedArray<Knob> life, grain, niche, touch, voice, around;
     juce::ComboBox listenBox, presetBox;
     juce::Array<juce::File> presetFiles;
     juce::String notice;
-    juce::TextButton sound { "Sound" }, record { "Record" }, save { "Save moment" }, restart { "New world" }, loadButton { "Load sounds" }, setup { "Audio setup" };
+    juce::TextButton listen { "Listen" }, sound { "Sound" }, record { "Record" }, save { "Save moment" }, restart { "New world" }, loadButton { "Load sounds" }, setup { "Audio setup" };
     juce::ToggleButton returns { "Species return" };
-    juce::Label status, soundsLabel;
+    juce::Label soundsLabel;
     std::unique_ptr<juce::FileChooser> chooser;
-    juce::Rectangle<int> lifeTitle, grainTitle, nicheTitle, touchTitle;
+    juce::Rectangle<int> nameArea, statusArea, lifeArea, grainArea, nicheArea, touchArea, voiceArea, aroundArea;
+    juce::uint32 lastSerial = 0, pictureCount = 0; // message thread, audio thread
+    int silentFor = 0;
     juce::TooltipWindow tooltips { this, 300 };
     juce::ThreadPool loader { 1 };
 };
@@ -710,6 +961,7 @@ public:
 
     void initialise (const juce::String&) override
     {
+        juce::LookAndFeel::setDefaultLookAndFeel (&style);
         const auto args = getCommandLineParameterArray();
         if (args.size() >= 2 && args[0] == "--snapshot")
         {
@@ -723,7 +975,11 @@ public:
         if (folder.exists()) dynamic_cast<MainComponent*> (window->getContentComponent())->load (folder);
     }
 
-    void shutdown() override { window.reset(); }
+    void shutdown() override
+    {
+        window.reset();
+        juce::LookAndFeel::setDefaultLookAndFeel (nullptr);
+    }
     void systemRequestedQuit() override { quit(); }
 
 private:
@@ -757,7 +1013,7 @@ private:
         {
             const auto &a = saved.world.agents[i], &b = back->world.agents[i];
             same = a.alive == b.alive && (! a.alive || (a.sound == b.sound && a.meal == b.meal && std::abs (a.position.x - b.position.x) < 1.0e-6f
-                                                         && std::abs (a.health - b.health) < 1.0e-4f && std::abs (a.dna[Agent::feelsLevel] - b.dna[Agent::feelsLevel]) < 1.0e-6f));
+                                                         && std::abs (a.health - b.health) < 1.0e-4f && a.song.distanceTo (b.song) < 1.0e-4f && a.note == b.note && std::abs (a.dna[Agent::feelsLevel] - b.dna[Agent::feelsLevel]) < 1.0e-6f));
         }
         std::printf ("preset round trip: %s\n", same ? "ok" : "FAIL");
 
@@ -781,6 +1037,25 @@ private:
             std::printf ("recorded peaks: %.3f %.3f\n", (double) juce::jmax (-lo, hi), (double) juce::jmax (-lo2, hi2));
         }
 
+        // The microphone, from input samples to food, without a device: three whistles at 44.1 kHz.
+        c.prepareToPlay (1470, 44100.0);
+        c.setListening (true, false);
+        for (int i = 0; i < 30 * 5; ++i)
+        {
+            for (int n = 0; n < 1470; ++n)
+            {
+                const double t = (i * 1470 + n) / 44100.0, in = std::fmod (t, 1.5) - 1.0;
+                buffer.setSample (0, n, (float) (0.002 * std::sin (t * 900.0) + (in > 0 && in < 0.3 ? 0.4 * std::sin (6.2831853 * 1200.0 * t) * std::sin (3.14159265 * in / 0.3) : 0.0)));
+            }
+            c.getNextAudioBlock (juce::AudioSourceChannelInfo (&buffer, 0, 1470));
+            c.mic.work();
+            c.refresh();
+        }
+        int shown = 0;
+        double hz = 0;
+        for (const auto* u : c.liveSounds()) if (u != nullptr) { ++shown; hz = u->hz; }
+        std::printf ("microphone: %s, caught %d, in the world %d, heard at %.0f Hz\n", c.mic.numCaught() == 3 && shown == 3 && std::abs (hz - 1200.0) < 60.0 ? "ok" : "FAIL", c.mic.numCaught(), shown, hz);
+
         file.deleteFile();
         juce::FileOutputStream out (file);
         juce::PNGImageFormat().writeImageToStream (c.createComponentSnapshot (c.getLocalBounds()), out);
@@ -800,6 +1075,7 @@ private:
         void closeButtonPressed() override { juce::JUCEApplication::getInstance()->systemRequestedQuit(); }
     };
 
+    AuspexLook style;
     std::unique_ptr<Window> window;
 };
 

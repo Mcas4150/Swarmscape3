@@ -2,7 +2,7 @@
 
 Successor to BoidGran, Swarmscape and Auspex (2023): an ecosystem you listen to.
 
-Three species of up to 16 agents hunt each other in a ring, flock, breed, age and die through the seasons. The world is made of sounds, and
+Three species of up to 48 agents hunt each other in a ring, flock, breed, age and die through the seasons. The world is made of sounds, and
 the sounds are the food. An agent is **born with a sound** (usually its parent's) and **changed by what it eats**; a killer takes on its
 victim's voice. Each species transposes whatever it has swallowed into its own octave range.
 
@@ -18,9 +18,31 @@ Every agent is a grain stream, computed sample by sample:
 ## Your own sounds
 
 **Load sounds**, or drop a folder on the window. Recordings (mono or stereo, any rate; subfolders included) are cut into calls at silences and at
-sudden changes, up to 256 calls. They are placed by similarity: left to right is noisiness, bottom to top brightness, depth how much the sound moves.
-The lowest third is born into the low species, and so on, and each species' octave range comes from its own third. The old world plays until the new
+sudden changes, up to 256 calls. They are placed by similarity: neighbours sound alike, and as far as that allows, left to right is noisiness and bottom to top brightness.
+Each species is born from one family of similar sounds, and brings foreign sounds into its own range by octaves. The old world plays until the new
 one is ready, and the folder is loaded again next time. Your files are only read. Hover over a dot to see which recording it came from.
+
+## Timbre, taste, hunting by ear, and the microphone
+
+- **Families.** Sounds are described by MFCCs, noisiness, spectral width, roughness, height and movement (`core/sound/Timbre.h`), laid out with a small
+  UMAP, and split into three families: one per species, the lowest first. No recording supplies more than about a quarter of the sounds, unless there
+  are only a few recordings.
+- **Taste.** Genes hold a favourite place on the map and how picky the agent is. *Taste* sets how much that matters for seeking food and for its value.
+- **Hunt by ear.** Turned up, hunters find mostly those who call, and search where they last heard them; agents their kin don't hear hardly breed.
+- **Listen.** Opens the microphone. Calls that rise 12 dB above the room are cut out, placed next to the sounds they resemble, and become food (up to
+  24 at once, shown with a ring). They stay in memory only: presets don't include them, and nothing from the room is saved, except as agents sing it
+  in a recording. Use headphones, or the world also hears itself.
+
+## Songs, bodies, the place, and the land
+
+- **Agents.** Room for 12 to 144. Food grows with the limit, and eyesight shrinks, so the ecology keeps its balance.
+- **Song.** Phrases of up to six notes with their own rhythm, pitch, glide and loudness. Children inherit them and neighbours of a kind learn from
+  each other, a little wrong each time, so groups drift into dialects.
+- **Body** (`core/sound/Body.h`). Three resonances per agent, set by genes.
+- **Space** and **Decay** (`core/sound/Place.h`). One shared reverb. Far agents are duller and wetter, and the agents hear it too.
+- **Clean pitch.** Every sound also exists in band-limited lower octaves (`SoundUnit::halves`), so playing it fast doesn't alias.
+- **The picture.** The ground glows where many sounds lie together, in the colours of their families. The light follows the seasons. The spectrogram
+  analyses each species separately; the dots beside it are the agents at the pitch where they now sing.
 
 ## Recording and presets
 
@@ -46,8 +68,8 @@ JUCE is taken from `~/Downloads/Software/JUCE`; pass `-DJUCE_DIR=...` to use ano
 - `app/Main.cpp`: the app; `app/Habitat.h`: folder loading; `app/Preset.h`; `app/Recorder.h`. `Auspex --snapshot file.png [folder]` saves a picture of the window lists the calls
   and checks presets and recording, without opening audio.
 - `app/MayLeonardMain.cpp`: the two-equation instrument from step 1, parked: `cmake --build build --target MayLeonard`.
-- `tests/`: `core` (equations), `world` (ecology), `grain` (sub-sample accuracy, limits, CPU), `corpus` (cutting and placing), `niche` (making room, wiring, saved moments).
+- `tests/`: `core` (equations), `world` (ecology), `grain` (sub-sample accuracy, limits, CPU), `corpus` (cutting and placing), `niche` (making room, wiring, saved moments), `voice` (clean pitch, songs, bodies, the place).
 
 ## Next
 
-Timbre-based placement (MFCC, UMAP); output to more speakers (VBAP); ESP32-S3 speakers. May-Leonard stays parked for now.
+Output to more speakers (quad first); ESP32-S3 speakers. May-Leonard stays parked for now.

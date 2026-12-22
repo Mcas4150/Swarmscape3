@@ -1,6 +1,6 @@
 // Is a grain really where it should be between samples? Compares the grain stream with the exact formula. Then sound level, limits and cost.
 #include "../core/WorldEngine.h"
-#include <chrono>
+#include <ctime>
 #include <cstdio>
 using namespace auspex;
 static int failures = 0;
@@ -9,6 +9,9 @@ static void check (bool ok, const char* name, double value = 0)
     std::printf ("%s  %-60s %g\n", ok ? "ok  " : "FAIL", name, value);
     if (! ok) ++failures;
 }
+
+// Processor time this thread really used, so other programs can't change the answer much.
+static double cpuSeconds() { timespec t; clock_gettime (CLOCK_THREAD_CPUTIME_ID, &t); return (double) t.tv_sec + 1e-9 * (double) t.tv_nsec; }
 
 static constexpr double tau = 6.283185307179586;
 static double window (double x, double peak)
@@ -55,7 +58,7 @@ int main()
 
     const auto bank = SoundBank::builtIn();
     struct Case { const char* name; WorldEngineParams p; };
-    std::array<Case, 6> cases {};
+    std::array<Case, 8> cases {};
     cases[0].name = "default";
     cases[1].name = "life at 60x";                  cases[1].p.timeSpeed = 60;
     cases[2].name = "life at 400x";                 cases[2].p.timeSpeed = 400;
@@ -65,18 +68,21 @@ int main()
     cases[5].name = "worst case: maximum, dense, 400x";
     cases[5].p = cases[4].p; cases[5].p.timeSpeed = 400; cases[5].p.grainMs = 200; cases[5].p.grainHz = 4000; cases[5].p.level = 1; cases[5].p.world.food = 4;
 
+    cases[6].name = "144 agents";                   cases[6].p.world.room = 48;
+    cases[7] = cases[5]; cases[7].name = "worst case with 144 agents"; cases[7].p.world.room = 48;
+
     for (auto& c : cases)
     {
         WorldEngine e (bank, 2); e.prepare (48000);
         double energy = 0; float peak = 0; bool finite = true;
         const int seconds = 6, n = 48000 * seconds;
-        const auto t0 = std::chrono::steady_clock::now();
+        const double t0 = cpuSeconds();
         for (int i = 0; i < n; ++i)
         {
             float l, r; e.processSample (c.p, l, r);
             finite &= std::isfinite (l + r); energy += l * l + r * r; peak = std::max ({ peak, std::abs (l), std::abs (r) });
         }
-        const double cost = 100 * std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count() / seconds;
+        const double cost = 100 * (cpuSeconds() - t0) / seconds;
         std::printf ("      %-34s rms %.3f  peak %.3f  CPU %.1f%%  year %.1f\n", c.name, std::sqrt (energy / (2 * n)), peak, cost, e.getWorld().day() / 360);
         check (finite && peak > 0.03f && peak <= 1.0f && cost < 60, c.name, cost);
     }

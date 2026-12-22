@@ -2,6 +2,7 @@
 #include <JuceHeader.h>
 #include "WorldEngine.h"
 #include "sound/Corpus.h"
+#include <mutex>
 
 // A set of sounds and the world that lives on it. Loading a folder builds a new one, and the audio thread moves over to it.
 struct Habitat
@@ -13,6 +14,29 @@ struct Habitat
     auspex::WorldEngine engine;
     const juce::String description;
     const juce::File source;     // where the sounds came from; none for the built-in ones
+
+    // Sounds caught by the microphone. They live here, and only here: nothing from the room is written to disk.
+    const auspex::SoundUnit* keep (auspex::SoundUnit unit)
+    {
+        const std::lock_guard<std::mutex> lock (caughtLock);
+        caught.push_back ({ std::make_unique<auspex::SoundUnit> (std::move (unit)), 0 });
+        return caught.back().unit.get();
+    }
+
+    // Lets go of the ones the world replaced long enough ago that no grain can still be playing them.
+    // Call once for every new picture of the world, with the live sounds it shows.
+    template <typename Live> void forget (const Live& live)
+    {
+        const std::lock_guard<std::mutex> lock (caughtLock);
+        for (auto& c : caught)
+            c.absent = std::find (live.begin(), live.end(), c.unit.get()) != live.end() || engine.waitingOffer() == c.unit.get() ? 0 : c.absent + 1;
+        caught.erase (std::remove_if (caught.begin(), caught.end(), [] (const Caught& c) { return c.absent > 300; }), caught.end());
+    }
+
+private:
+    struct Caught { std::unique_ptr<auspex::SoundUnit> unit; int absent; };
+    std::mutex caughtLock;
+    std::vector<Caught> caught;
 };
 
 // Reads every recording in a folder (or one file) and builds a habitat from it. Slow: not for the audio or message thread.
