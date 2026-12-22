@@ -32,8 +32,9 @@ set_target_properties(MayLeonard PROPERTIES EXCLUDE_FROM_ALL TRUE)
 
 # The core must keep building without JUCE.
 enable_testing()
-foreach(name core world grain corpus niche voice life you stomach)
+foreach(name core world grain corpus niche voice life you stomach throat)
   add_executable(${name}_test tests/${name}_test.cpp)
   add_test(NAME ${name} COMMAND ${name}_test)
 endforeach()
-set_tests_properties(core grain PROPERTIES RUN_SERIAL TRUE) # they measure CPU time
+set_tests_properties(core grain throat PROPERTIES RUN_SERIAL TRUE) # they measure CPU time
+set_tests_properties(life PROPERTIES PROCESSORS 4) # it runs four worlds at once

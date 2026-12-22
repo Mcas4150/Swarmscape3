@@ -8,6 +8,7 @@
 #include "sound/Hearing.h"
 #include "sound/Place.h"
 #include "sound/Stomach.h"
+#include "sound/Throat.h"
 #include "sound/YourVoice.h"
 
 // Runs the world from the audio clock and gives every agent a grain stream.
@@ -118,7 +119,7 @@ public:
     // SoundUnit of it and offers that back. Null if there is nothing to collect.
     // The same way, an agent gets the mouthful it took of another's voice.
     static constexpr int memorySize = 1 << 16; // samples
-    struct Relic { std::vector<float> samples; int length = 0, id = 0, species = 0, generation = 1, eater = 0; float earHz = 0; bool fromRoom = false, you = false, eaterIsYou = false; int parent = 0; double day = 0; Stomach stomach; uint32_t seed = 1; Vec3 position; float sampleRate = 48000; };
+    struct Relic { std::vector<float> samples; int length = 0, id = 0, species = 0, generation = 1, eater = 0; float earHz = 0; bool fromRoom = false, you = false, eaterIsYou = false; int parent = 0; double day = 0; Stomach stomach; float throat = 0; uint32_t seed = 1; Vec3 position; float sampleRate = 48000; };
     const Relic* waitingRelic() const { return relicReady.load (std::memory_order_acquire) ? &relic : nullptr; }
     void relicTaken() { relicReady.store (false, std::memory_order_release); }
     float linkDepth (int agent) const { return voices[(size_t) agent].linkDepth; }
@@ -160,6 +161,8 @@ private:
         float groundMix = 0, wantGround = 0;
         Ear eaten;                             // the band that is being bitten out of it
         float biteDepth = 0, wantBite = 0;
+        Throat throat;
+        float gestureStep = 0.00003f, throatShare = 0, wantThroat = 0; // how much of its voice it makes itself
         float bodySize = -1, bodyShape = 0, bodyRing = 0;
         int64_t recorded = 0;                  // samples written to its memory since birth
         float shown = 1;                       // 0 while another agent is heard alone
@@ -217,23 +220,33 @@ private:
                 v.envelope = v.nextNote.loud;
                 v.note = v.nextNote;
                 v.grains.align (v.callIn, baseOnsets);
+                if (v.wantThroat > 0.0f) v.throat.begin (v.callIn, world.sounds[rng.next() < a.digestion ? a.meal : a.sound].gesture, a.sung == 0);
                 v.callIn = -1.0f;
             }
             else v.callIn -= 1.0f;
         }
 
         const bool calling = v.alive && v.envelope > 0.003f;
-        const bool sounding = calling || v.grains.sounding();
+        const bool sounding = calling || v.grains.sounding() || (v.throatShare > 0.003f && v.throat.sounding());
         if (sounding) v.ringing = (int) (0.25f * sampleRate);
         else if (--v.ringing <= 0) { if (v.ringing == 0) { v.body.rest(); v.ground.rest(); } v.ringing = -1; v.out = 0; return; } // the body has rung out
         v.envelope *= v.decay;
 
         const float m = v.link >= 0 ? v.linkDepth * heard[(size_t) v.link] : 0.0f;
-        const float onsets = calling ? std::min (baseOnsets * octaves (p.neighbourToOnsets * v.feelsOnsets * m), maxGrainHz / sampleRate) : 0.0f;
-        const GrainModulation mod { octaves (p.neighbourToPitch * v.feelsPitch * m),
+        v.throatShare += 0.0005f * (v.wantThroat - v.throatShare);
+        const float onsets = calling && v.throatShare < 0.98f ? std::min (baseOnsets * power2 (p.neighbourToOnsets * v.feelsOnsets * m), maxGrainHz / sampleRate) : 0.0f;
+        const GrainModulation mod { power2 (p.neighbourToPitch * v.feelsPitch * m),
                                     p.neighbourToPosition * v.feelsPosition * 0.001f * SoundBank::sampleRate * m };
 
         float s = v.grains.process (onsets, std::min (1.0f, p.irregular + 0.7f * a.sky.wind), mod, rng, [&] { return makeGrain (a, v, p, onsets); });
+        if (v.throatShare > 0.003f)
+        {
+            // It sings where its grains would, bends as they do, and feels the others as they do.
+            const float at = v.octave + a.tune + v.note.pitch + v.note.bend * (1.0f - std::min (1.0f, v.envelope / v.note.loud)) - 0.4f * a.sky.cold;
+            const float made = v.throat.next (power2 (at) / sampleRate * mod.speed, calling ? v.envelope : 0.0f, v.gestureStep, mod.offset,
+                                              p.neighbourToOnsets > 0.0f ? power2 (p.neighbourToOnsets * v.feelsOnsets * m) : 1.0f, std::min (1.0f, p.irregular + 0.7f * a.sky.wind), rng);
+            s += v.throatShare * (made - s);
+        }
         s *= std::max (0.0f, 1.0f + 2.0f * p.neighbourToLevel * v.feelsLevel * m);
         if (p.body > 0.0f) s = v.body.sing (s, p.body, sounding);
         if (v.biteDepth > 0.002f || v.wantBite > 0.0f) // hollowed out where it is being eaten
@@ -285,7 +298,7 @@ private:
 
         const float m = v.link >= 0 ? v.linkDepth * heard[(size_t) v.link] : 0.0f;
         const float onsets = a.meals > 0 && v.envelope > 0.01f ? std::min (baseOnsets, maxGrainHz / sampleRate) : 0.0f;
-        const GrainModulation mod { octaves (p.neighbourToPitch * m), p.neighbourToPosition * 0.001f * SoundBank::sampleRate * m };
+        const GrainModulation mod { power2 (p.neighbourToPitch * m), p.neighbourToPosition * 0.001f * SoundBank::sampleRate * m };
         const float eaten = v.grains.process (onsets, p.irregular, mod, rng, [&] { return makeGrain (a, v, p, onsets); });
 
         remember (index, v, s + eaten);
@@ -302,17 +315,6 @@ private:
         farL += audible * v.panL * send;
         farR += audible * v.panR * send;
         chorus[(size_t) a.species] += v.out * v.gain; // the display shows you whether or not the speakers do
-    }
-
-    // 2 to the power x, within 0.02% (a third of a cent): this runs twice per agent per sample.
-    static float octaves (float x)
-    {
-        const float whole = std::floor (x), f = x - whole;
-        const float curve = 1.0f + f * (0.6951786f + f * (0.2261698f + f * 0.0786516f));
-        const int32_t bits = ((int32_t) std::clamp (whole, -100.0f, 100.0f) + 127) << 23;
-        float power;
-        std::memcpy (&power, &bits, sizeof (power));
-        return curve * power;
     }
 
     // The last second or so of every agent's singing, pauses inside a phrase included.
@@ -345,6 +347,7 @@ private:
         relic.day = world.day();
         relic.stomach = {};
         if (eater != nullptr) relic.stomach = { Stomach::dose (eater->dna[Agent::stretch], transform), Stomach::dose (eater->dna[Agent::fold], transform), Stomach::dose (eater->dna[Agent::shatter], transform) };
+        relic.throat = a.you ? 0.0f : v.throatShare;
         relic.seed = (uint32_t) world.ticks * 31u + (uint32_t) a.id;
         // What it was mostly singing: a uid, or -(n + 1) for recording n. You are the beginning of a line yourself.
         const int mostly = a.digestion > 0.5f ? a.meal : a.sound;
@@ -384,9 +387,9 @@ private:
         const float vigour = std::clamp (a.health / World::fullHealth, 0.0f, 1.0f);
         GrainStart g;
         g.unit = &unit;
-        g.step = stepFor (a, v, meal) * octaves (a.tune + v.note.pitch + v.note.bend * (1.0f - std::min (1.0f, v.envelope / v.note.loud))
+        g.step = stepFor (a, v, meal) * power2 (a.tune + v.note.pitch + v.note.bend * (1.0f - std::min (1.0f, v.envelope / v.note.loud))
                                                          - 0.4f * a.sky.cold + 0.35f * a.sky.wind * (rng.next() - 0.5f)); // cold lowers a voice, wind blows it about
-        g.length = p.grainMs * 0.001f * sampleRate * octaves (a.dna[Agent::grainSize] - vigour);
+        g.length = p.grainMs * 0.001f * sampleRate * power2 (a.dna[Agent::grainSize] - vigour);
         g.length = std::min ({ g.length, overlap / std::max (1.0e-6f, onsets), 0.9f * size / g.step });
         g.length = std::max (g.length, GrainVoice::minLength);
         const float along = 0.85f * std::min (1.0f, a.age / a.lifespan) + (0.12f * (1.3f - vigour) + 0.3f * a.sky.wind) * rng.next();
@@ -418,6 +421,13 @@ private:
             v.bodyShape = shape;
             v.bodyRing = ring;
             v.body.grow (bodyHz (bank.niche[(size_t) a.species], size), shape, ring, sampleRate);
+        }
+
+        v.wantThroat = Throat::share (a.dna[Agent::throat], p.world.throat);
+        if (v.wantThroat > 0.0f)
+        {
+            v.throat.shape (a.dna[Agent::pulse], a.dna[Agent::tension], a.dna[Agent::second], sampleRate);
+            v.gestureStep = std::min (0.02f, std::max (1.0f, p.timeSpeed) / (world.sounds[a.sound].gesture.seconds * sampleRate));
         }
 
         v.wantBite = a.bitten > 0.02f ? 0.9f * std::min (1.0f, 2.0f * a.bitten) : 0.0f;
@@ -471,6 +481,8 @@ private:
             }
         }
         if (p.findGap <= 0.0f) a.tune *= 0.999f; // back home
+        // The quietest band of all is the one nobody can hear: keep voices between about 60 Hz and 12 kHz.
+        if (const float lowest = 5.9f - v.octave, highest = 13.55f - v.octave; ! a.you) a.tune = std::clamp (a.tune, std::max (-farthestTune, std::min (lowest, farthestTune)), std::min (farthestTune, std::max (highest, -farthestTune)));
 
         const float angle = 0.7853982f * (1.0f + std::clamp (a.position.x, -1.0f, 1.0f));
         v.wantL = std::cos (angle);

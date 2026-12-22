@@ -48,7 +48,7 @@ public:
             if (step->caught) { r.what = "Caught by the microphone"; r.detail = day; }
             else if (step->eater > 0)
             {
-                r.what = (step->eaterIsYou ? juce::String ("You") : look::name (hunters, step->eater)) + " bit it out of " + singer;
+                r.what = (step->eaterIsYou ? juce::String ("You") : look::name (hunters, step->eater)) + " bit it out of " + singer + (step->throat > 0.05f ? " (" + juce::String (juce::roundToInt (100 * step->throat)) + "% throat)" : juce::String());
                 r.detail = day + ", " + hertz (step->earHz) + (step->stomach.idle() ? juce::String() : ": " + inWords (step->stomach));
                 if (rows.empty() && step->eater != a.id) handedDown = step->eaterIsYou ? juce::String ("you") : look::name (hunters, step->eater);
             }

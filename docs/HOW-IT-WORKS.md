@@ -6,7 +6,7 @@
 11. [Weather](#11-weather) · 12. [The microphone](#12-the-microphone) · 13. [Every knob](#13-every-knob) · 14. [The window](#14-the-window) ·
 15. [Patches, moments, files](#15-patches-moments-files) · 16. [Threads](#16-threads) · 17. [Tests](#17-tests) · 18. [Limits](#18-known-limits) · 19. [Ideas](#19-ideas-not-built) ·
 20. [The ground remembers](#20-the-ground-remembers) · 21. [You as a creature](#21-you-as-a-creature) ·
-22. [Lineage](#22-lineage) · 23. [Stomachs](#23-stomachs)
+22. [Lineage](#22-lineage) · 23. [Stomachs](#23-stomachs) · 24. [Throats](#24-throats)
 
 ## 1. In one minute
 
@@ -62,7 +62,7 @@ When a group is full, the oldest sound nobody is singing or digesting makes room
 Up to 48 per species. State: position, velocity, health (100 is full, up to 130), age and lifespan (90–240 days), a song, a **sound** it sings, a
 **meal** it is digesting and how far, its **tune** (octaves it has moved to be heard), and a family record: number, parent, generation, children, meals, kills.
 
-**28 genes**, each 0 to 1. A child's are its parent's ± 0.1.
+**32 genes**, each 0 to 1. A child's are its parent's ± 0.1.
 
 | Gene | Effect |
 |---|---|
@@ -79,6 +79,7 @@ Up to 48 per species. State: position, velocity, health (100 is full, up to 130)
 | **Ear** | the band it feeds in, 90 Hz to 16 kHz |
 | **Ear width** | narrow: more from what fits. Wide: more voices fit |
 | **Stretch, Fold, Shatter** | what it does to what it bites off (section 23) |
+| **Throat, Pulse, Tension, Second** | the voice it makes itself (section 24) |
 
 The first agents of a line have random genes, except that the ear starts near where the prey's family sings.
 
@@ -130,7 +131,7 @@ mistakes, so groups drift into **dialects**. Children inherit the song.
 
 `core/WorldEngine.h`, `core/sound/GrainVoice.h`, `Body.h`, `Place.h`
 
-`grains → level modulation → body → bite → ground → memory → air → gain and pan → mix; far agents also → the place`
+`grains, mixed with the throat (section 24) → level modulation → body → bite → ground → memory → air → gain and pan → mix; far agents also → the place`
 
 - **Grains.** Onset, length, window and reading position are fractional; reading is interpolated. Weak agents have longer, wandering grains; age moves
   the reading point through the sound. Overlap is shared: about 100 grains in all.
@@ -148,6 +149,8 @@ mistakes, so groups drift into **dialects**. Children inherit the song.
 Sixteen half-octave bands from 90 Hz listen to the whole mix, reverb included. While silent, an agent measures how crowded its own band is.
 *Find a gap* moves its pitch to the quieter side, up to 1.5 octaves. *Give way* holds a call back up to 0.8 days while the band is busy.
 **Clarity** (how free its band has been) decides how many young it has. With feeding on top, an agent wants a band that is free of rivals *and* of ears.
+
+However hard they look for a gap, voices stay between about 60 Hz and 12 kHz, where they can be heard.
 
 ## 10. The dead
 
@@ -197,6 +200,7 @@ a moment (`fromRoom`). A **recording** you make does contain them, as agents sin
 | Size, Rate, Irregular, Shape | grains: ms, per second, steady to random, percussive to reversed |
 | Level | output only |
 | Song, Body | phrases; resonances |
+| Throat | how much agents sing with throats of their own: section 24 |
 | listening to; > Pitch, > Position, > Onsets, > Level | who modulates whom, and how deeply |
 | Genes | from everyone feeling the modulation alike to each as its genes say |
 | Weather, Change | section 11 |
@@ -219,7 +223,7 @@ Double-click a knob to put it back.
 ## 15. Patches, moments, files
 
 - A **patch** is the knobs, without Level, Your ear and Hear you, which belong to you and your room. It loads into the living world and can glide there over 0, 2, 8 or 30 s; a knob you hold leaves the
-  glide. `*` means changed. Eleven starters are built in. They were chosen by reasoning, not by ear. Yours are in `~/Music/Swarmscape/Patches/*.swarmpatch`.
+  glide. `*` means changed. Twelve starters are built in. They were chosen by reasoning, not by ear. Yours are in `~/Music/Swarmscape/Patches/*.swarmpatch`.
 - A **moment** is the knobs and the exact world: agents (not you), genes, songs, weather, the ground, random state, the folder of sounds, and the audio of remains and mouthfuls in use.
   `~/Music/Swarmscape/*.swarmscape`, usually a few MB. If the folder of sounds has changed, you get the knobs and a new world. Old
   `.auspex` moments open too; knobs they don't know are set so that they sound as they did.
@@ -251,6 +255,7 @@ All are readable JSON, except the audio inside.
 | voice | clean pitch, songs, bodies, the place |
 | you | the ground's memory and colour; your voice, being eaten, hunger, dying and returning, kin learning from you |
 | stomach | stretching, folding, shattering, and that voices thin out less with them |
+| throat | pulses, purity, exact starts, borrowed rhythm, CPU, and six worlds with and without |
 | life | weather, remains, **feeding on voices**, solo, family records, replay |
 
 `Swarmscape --snapshot file.png [folder]` checks the app itself: patches, moments, recording, the microphone path, and a picture of each tab.
@@ -311,7 +316,7 @@ In fast worlds you live and starve fast too; 1x to 4x is playable.
 Every piece bitten out of a voice, and every sound left by the dead, remembers what its singer was singing at that moment. Following those links back always
 ends at a beginning: a recording, a microphone catch, or you.
 
-The **Lineage** tab shows the line of the agent you clicked, newest first: who bit it out of whom, on which day, in which band, what their stomach did to it, with the spectrum of each
+The **Lineage** tab shows the line of the agent you clicked, newest first: who bit it out of whom, on which day, in which band, what their stomach did to it, how much of it came from the singer's throat, with the spectrum of each
 step (90 Hz to 16 kHz). Click a step to hear it. **Play the line** starts at the recording and plays every step up to now, with the world turned down; it
 works with Sound off, and recordings don't contain it.
 
@@ -339,3 +344,27 @@ through how clearly its owner is heard and how well it fits the ears of those wh
 
 In three test worlds, voices passed on three times or more filled 4.8 of the 16 bands when only filtered and 6.9 with *Transform* at 1.
 Digesting takes about 7 ms per mouthful, on the Gatherer thread.
+
+## 24. Throats
+
+`core/sound/Throat.h`; `Gesture` in `core/sound/SoundBank.h`
+
+Eating only passes sound on. A throat adds new sound: a synthesised membrane that an agent sings with instead of, or mixed with, its grains. One model covers
+frogs, birds and everything between them.
+
+| Gene | Low | High |
+|---|---|---|
+| Throat | below 0.25: none | all of its voice, as far as the *Throat* knob is up |
+| Pulse | 6 beats a second | 192 |
+| Tension | loose, frog-like: four partials, each beat opens and closes the **loudness** | tight, bird-like: nearly pure, each beat bends the **pitch** |
+| Second | below 0.25: one voice | a second one, louder and up to three quarters of an octave higher |
+
+- **It sings what the agent would sing anyway**: its pitch, song, calls and body are the same, so hearing, niches, hunting and being eaten work unchanged.
+- **What it ate moves it.** Every sound carries a `Gesture`: its loudness and brightness over time, in 48 steps. The throat follows that of the sound it sings, or
+  of its meal, by chance as far as that is digested. A frog that ate a raven croaks in the raven's rhythm. Phrases start the gesture again.
+- **Audio rate.** Notes begin between samples. The agent it listens to bends its pitch, moves its membrane in time, and pushes its beats and loudness, sample by
+  sample, with the same knobs as the grains. *Irregular* makes the beats uneven. Partials are left out before they could alias.
+- **It costs energy**, up to a quarter more hunger, whether it sings or not.
+- Not tied to species: a frog can evolve in the high species and a bird in the low one.
+- You have no throat of this kind. You brought your own.
+- In Lineage, "30% throat" is how much of a piece its singer made itself. The line back to a recording follows the rest.

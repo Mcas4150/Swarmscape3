@@ -39,6 +39,10 @@ inline const std::array<Info, Agent::numGenes>& info()
         { "Stretch", "Digestion: how much it draws out and smears what it bites off. Below a quarter: not at all." },
         { "Fold", "Digestion: how much it bends the sound back on itself, which adds overtones. Below a quarter: not at all." },
         { "Shatter", "Digestion: how finely it breaks the sound into scattered splinters. Below a quarter: not at all." },
+        { "Throat", "How much of its voice it makes itself instead of replaying what it ate. Below a quarter: none. Costs energy." },
+        { "Pulse", "How fast its throat beats, from 6 to 192 times a second." },
+        { "Tension", "Loose: rich, beating in loudness, like a frog. Tight: pure, beating and gliding in pitch, like a bird." },
+        { "Second", "A second voice in the same throat, as birds have. Further up: louder and higher. Below a quarter: none." },
     } };
     return all;
 }
@@ -160,6 +164,7 @@ public:
         using swarmscape::Stomach;
         fact (g, r, "Stomach", picture.transform <= 0 ? juce::String ("only filters: Transform is at 0")
                                                       : LineageView::inWords ({ Stomach::dose (a.dna[Agent::stretch], picture.transform), Stomach::dose (a.dna[Agent::fold], picture.transform), Stomach::dose (a.dna[Agent::shatter], picture.transform) }, true));
+        if (! a.you) fact (g, r, "Throat", throat (a));
         fact (g, r, "Eaten", a.bitten > 0.03f ? juce::String (juce::roundToInt (100 * a.bitten)) + "% hollowed out around " + hz (bandHz (a.bittenBand)) : juce::String ("not at the moment"));
         if (! a.you) fact (g, r, "Body", hz (body[0]) + ", " + hz (body[1]) + ", " + hz (body[2]));
         const auto here = picture.world.ground.at (a.position);
@@ -175,11 +180,11 @@ public:
         // ---- Genes ----
         title (g, r, "GENES", "mark: the average " + look::name (a.species));
         const auto mean = genes::means (picture)[(size_t) a.species];
-        const float height = juce::jlimit (9.0f, 17.0f, r.getHeight() / 10.0f);
+        const float height = juce::jlimit (8.5f, 17.0f, r.getHeight() / 11.0f);
         for (size_t k = 0; k < rows.size(); ++k)
         {
             const float w = r.getWidth() / 3.0f;
-            rows[k] = { r.getX() + w * (float) (k / 10), r.getY() + height * (float) (k % 10), w - 8.0f, height };
+            rows[k] = { r.getX() + w * (float) (k / 11), r.getY() + height * (float) (k % 11), w - 8.0f, height };
             bar (g, rows[k], genes::info()[k].name, a.dna[k], colour, mean[k], 72);
         }
     }
@@ -189,6 +194,15 @@ private:
     {
         choose (agent, p);
         farewell = words;
+    }
+
+    juce::String throat (const Agent& a) const
+    {
+        const float share = swarmscape::Throat::share (a.dna[Agent::throat], picture.throat), tension = a.dna[Agent::tension];
+        if (picture.throat <= 0) return "silent: Throat is at 0";
+        if (share < 0.01f) return "none: it sings only what it has eaten";
+        return juce::String (juce::roundToInt (100 * share)) + "% of its voice, " + (tension < 0.35f ? "frog-like" : tension > 0.65f ? "bird-like" : "between frog and bird")
+             + ", " + juce::String (juce::roundToInt (swarmscape::Throat::pulseHz (a.dna[Agent::pulse]))) + " beats/s" + (swarmscape::Throat::secondShare (a.dna[Agent::second]) > 0.05f ? ", two voices" : "");
     }
 
     // In words: its strongest urge, what its voice is up to, and the weather it stands in.

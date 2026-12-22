@@ -3,6 +3,8 @@
 #include "../core/sound/Corpus.h"
 #include <cstdio>
 #include <memory>
+#include <numeric>
+#include <thread>
 using namespace swarmscape;
 static int failures = 0;
 static void check (bool ok, const char* name, double value = 0)
@@ -35,18 +37,20 @@ int main()
     { // Rain: agents standing in it leave the band it fills, if they look for gaps.
       const auto inBand = [&] (float findGap)
       {
-          long in = 0, all = 0;
-          for (uint32_t seed = 1; seed <= 4; ++seed)
+          std::array<long, 12> in {}, all {}; // twelve worlds, four at a time: fewer differ too much by chance
+          const auto live = [&] (uint32_t seed)
           {
-              WorldEngine e (bank, seed); e.prepare (48000); WorldEngineParams p; p.timeSpeed = 15; p.world.weather = 1; p.world.change = 0.3f; p.findGap = findGap; p.giveWay = 0; p.remains = 0;
+              auto e = std::make_unique<WorldEngine> (bank, seed); e->prepare (48000); WorldEngineParams p; p.timeSpeed = 15; p.world.weather = 1; p.world.change = 0.3f; p.findGap = findGap; p.giveWay = 0; p.remains = 0;
               for (int i = 0; i < 48000 * 14; ++i)
               {
-                  float l, r; e.processSample (p, l, r); if (i % 2400 != 0) continue;
-                  for (int k = 0; k < World::numAgents; ++k) if (const auto& a = e.getWorld().agents[(size_t) k]; a.alive && a.sky.rain > 0.5f) { ++all; in += std::abs (e.bandOf (k) - a.sky.rainBand) < 1.5f; }
+                  float l, r; e->processSample (p, l, r); if (i % 2400 != 0) continue;
+                  for (int k = 0; k < World::numAgents; ++k) if (const auto& a = e->getWorld().agents[(size_t) k]; a.alive && a.sky.rain > 0.5f) { ++all[seed - 1]; in[seed - 1] += std::abs (e->bandOf (k) - a.sky.rainBand) < 1.5f; }
               }
-          }
-          std::printf ("      in the rain's band, find a gap %.0f: %.3f of %ld looks\n", (double) findGap, (double) in / (double) all, all);
-          return (double) in / (double) all;
+          };
+          for (uint32_t from = 1; from <= 12; from += 4) { std::vector<std::thread> at; for (uint32_t seed = from; seed < from + 4; ++seed) at.emplace_back (live, seed); for (auto& t : at) t.join(); }
+          const long inside = std::accumulate (in.begin(), in.end(), 0L), looks = std::accumulate (all.begin(), all.end(), 0L);
+          std::printf ("      in the rain's band, find a gap %.0f: %.3f of %ld looks\n", (double) findGap, (double) inside / (double) looks, looks);
+          return (double) inside / (double) looks;
       };
       const double stay = inBand (0), leave = inBand (1);
       check (leave < 0.8 * stay, "agents sing around the rain", leave / stay); }

@@ -64,6 +64,7 @@ public:
             unit.name = (relic->eater > 0 ? "a piece of " : "remains of ") + (relic->you ? std::string ("you") : look::name (relic->species, relic->id).toStdString());
             unit.eater = relic->eater;
             const auto stomach = relic->stomach;
+            const float throat = relic->throat;
             const auto seed = relic->seed;
             const float earHz = relic->eater > 0 ? relic->earHz : 0.0f;
             unit.generation = relic->generation;
@@ -79,6 +80,7 @@ public:
             step.day = relic->day;
             step.earHz = relic->earHz;
             step.stomach = stomach;
+            step.throat = throat;
             habitat->engine.relicTaken();
             // The engine can hand over the next piece while this one is being digested.
             if (earHz > 0) swarmscape::Ear::taste (unit.samples, earHz, swarmscape::SoundBank::sampleRate);

@@ -31,7 +31,7 @@ struct Agent
 {
     enum Gene { speed, cohesion, separation, alignment, hunting, fleeing, foraging, pitch, calling, grainSize, grainRate,
                 listensTo, feelsPitch, feelsPosition, feelsOnsets, feelsLevel,
-                tasteX, tasteY, tasteZ, pickiness, bodySize, bodyShape, bodyRing, ear, earWidth, stretch, fold, shatter, numGenes }; // only ever add at the end: presets store them in this order
+                tasteX, tasteY, tasteZ, pickiness, bodySize, bodyShape, bodyRing, ear, earWidth, stretch, fold, shatter, throat, pulse, tension, second, numGenes }; // only ever add at the end: presets store them in this order
     enum Doing { wandering, flocking, hunting_, searching, fleeing_, foraging_ }; // its strongest urge
     enum Fate { living, starved, hunted, oldAge };
     enum Relation { nearest, kin, prey, predator, numRelations };
@@ -114,6 +114,7 @@ struct WorldParams
     int you = -1;             // the species you play in, or -1
     float youX = 0, youY = 0; // where you want to be
     float youEar = 0.5f;      // where you feed: 0 low, 1 high
+    float throat = 0.0f;      // how much of their voices agents make themselves. Costs those who do energy
     float song = 0.0f;        // 0: single calls. 1: whole phrases
     bool speciesReturn = true; // an extinct species comes back after 30 days
 };
@@ -787,7 +788,7 @@ private:
 
         // ---- Ageing, death and birth ----
         a.age += tickSeconds;
-        a.health -= tickSeconds * p.hunger * (0.7f + 0.5f * a.dna[Agent::speed]);
+        a.health -= tickSeconds * p.hunger * (0.7f + 0.5f * a.dna[Agent::speed] + 0.25f * std::min (1.0f, p.throat) * std::max (0.0f, (a.dna[Agent::throat] - 0.25f) / 0.75f));
         if (a.health <= 0)            { a.alive = false; a.fate = Agent::starved; ++counters.starved; }
         else if (a.age > a.lifespan)  { a.alive = false; a.fate = Agent::oldAge; ++counters.oldAge; }
         else if (a.age > adultAge && a.health > fullHealth && rng.next() < 0.25f * tickSeconds * (1.0f - 0.7f * p.niche * (1.0f - a.clarity)) * (1.0f - p.huntByEar + p.huntByEar * std::min (1.0f, 1.5f * a.courtship))) birth (a.species, &a, 0.2f - 0.18f * p.diet);

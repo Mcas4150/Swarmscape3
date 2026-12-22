@@ -17,7 +17,7 @@ modulation to blocks or ticks.
 ```bash
 cmake -G Ninja -B build -DCMAKE_BUILD_TYPE=Release     # JUCE from ~/Downloads/Software/JUCE, or -DJUCE_DIR=...
 cmake --build build -j 6
-ctest --test-dir build -j 4 --output-on-failure        # core and grain run on their own: they measure CPU time
+ctest --test-dir build -j 4 --output-on-failure        # core, grain and throat run on their own: they measure CPU time
 Swarmscape.app/Contents/MacOS/Swarmscape --snapshot /tmp/shot.png [folder of sounds]
 ```
 

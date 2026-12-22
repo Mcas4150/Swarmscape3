@@ -3,6 +3,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 
 namespace swarmscape
 {
@@ -17,6 +18,17 @@ struct Vec3
     Vec3 unit() const { const float l = length(); return l > 1.0e-6f ? *this * (1.0f / l) : Vec3 {}; }
     Vec3 limited (float most) const { const float l = length(); return l > most ? *this * (most / l) : *this; }
 };
+
+// 2 to the power x, within 0.02% (a third of a cent): this runs several times per agent per sample.
+inline float power2 (float x)
+{
+    const float whole = std::floor (x), f = x - whole;
+    const float curve = 1.0f + f * (0.6951786f + f * (0.2261698f + f * 0.0786516f));
+    const int32_t bits = ((int32_t) std::clamp (whole, -100.0f, 100.0f) + 127) << 23;
+    float power;
+    std::memcpy (&power, &bits, sizeof (power));
+    return curve * power;
+}
 
 // Small seedable generator: the same seed gives the same world on any machine.
 class Random

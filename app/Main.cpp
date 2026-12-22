@@ -40,6 +40,7 @@ public:
         add (grain, "level", "Level", 0.0, 1.0, 0.5, 0.5, "Output level.", level);
 
         add (voice, "song", "Song", 0.0, 1.0, 0.8, 0.5, "0: single calls. Up: whole phrases. Children inherit them, neighbours learn from each other with small mistakes, and groups drift into dialects.", song);
+        add (voice, "throat", "Throat", 0.0, 1.0, 0.6, 0.5, "How much agents sing with throats of their own, from frog-like to bird-like, instead of only replaying what they ate. Who has one, and what kind, is inherited. What they ate moves it. It costs them energy.", throat);
         add (voice, "body", "Body", 0.0, 1.0, 0.5, 0.5, "Each agent sings through three resonances of its own, like a throat or a shell. Size, shape and ring are inherited, so families keep a voice.", body);
 
         add (around, "space", "Space", 0.0, 1.0, 0.3, 0.5, "How much of the place is heard. Far agents are duller and send more into it. The agents hear it too.", space);
@@ -303,7 +304,7 @@ public:
         gliding.clear();
         patches.current = -1;
         // Moments from before these knobs should still sound as they did.
-        for (const auto& [id, value] : { std::pair { "agents", 48.0 }, { "song", 0.0 }, { "body", 0.0 }, { "space", 0.0 }, { "weather", 0.0 }, { "remains", 0.0 }, { "diet", 0.0 }, { "ground", 0.0 }, { "transform", 0.0 } }) knobs[id]->setValue (value);
+        for (const auto& [id, value] : { std::pair { "agents", 48.0 }, { "song", 0.0 }, { "body", 0.0 }, { "space", 0.0 }, { "weather", 0.0 }, { "remains", 0.0 }, { "diet", 0.0 }, { "ground", 0.0 }, { "transform", 0.0 }, { "throat", 0.0 } }) knobs[id]->setValue (value);
         for (const auto& [id, value] : p.knobs)
             if (const auto knob = knobs.find (id); knob != knobs.end()) knob->second->setValue (value);
         applySwitches (p);
@@ -715,14 +716,14 @@ public:
         soundsLabel.setBounds (line.removeFromRight (line.getWidth() * 3 / 10));
         statusArea = line;
 
-        constexpr int title = 28, rowHeight = 132, gap = 8;
+        constexpr int title = 28, rowHeight = 126, gap = 8;
         auto second = r.removeFromBottom (rowHeight);
         r.removeFromBottom (gap);
         auto first = r.removeFromBottom (rowHeight);
         r.removeFromBottom (gap);
         const auto fill = [] (juce::Rectangle<int> area, juce::OwnedArray<Knob>& row) { layout (area.withTrimmedTop (title).reduced (6, 0).withTrimmedBottom (6), row); };
 
-        // Every knob gets the same width: nineteen in the first row, sixteen in the second.
+        // Every knob gets the same width: nineteen in the first row, seventeen in the second.
         const auto group = [&] (juce::Rectangle<int>& row, juce::Rectangle<int>& area, juce::OwnedArray<Knob>& set, int left)
         {
             area = row.removeFromLeft (row.getWidth() * set.size() / left);
@@ -732,8 +733,8 @@ public:
         group (first, lifeArea, life, 19);
         group (first, nicheArea, niche, 6);
         group (first, aroundArea, around, 4);
-        group (second, grainArea, grain, 16);
-        group (second, voiceArea, voice, 11);
+        group (second, grainArea, grain, 17);
+        group (second, voiceArea, voice, 12);
         group (second, touchArea, touch, 9);
         group (second, skyArea, sky, 4);
         group (second, youArea, you, 2);
@@ -783,6 +784,7 @@ private:
         p.world.huntByEar = huntByEar;
         p.world.speciesReturn = speciesReturn;
         p.world.song = song;
+        p.world.throat = throat;
         p.body = body;
         p.space = space;
         p.remains = remains;
@@ -832,6 +834,7 @@ private:
         p.weather = weather;
         p.ground = ground;
         p.transform = transform;
+        p.throat = throat;
         pictures.publish();
     }
 
@@ -867,7 +870,7 @@ private:
     std::atomic<juce::uint32> worldNumber { 0 };
 
     std::atomic<float> timeSpeed, agents, food, hunger, predation, flocking, sync, digestion, taste, huntByEar;
-    std::atomic<float> grainMs, grainHz, irregular, shape, level, toPitch, toPosition, toOnsets, toLevel, genes, song, body, space, decay, remains, weather, restless, diet, transform, ground, memory, yourEar, hearYou;
+    std::atomic<float> grainMs, grainHz, irregular, shape, level, toPitch, toPosition, toOnsets, toLevel, genes, song, body, space, decay, remains, weather, restless, diet, transform, throat, ground, memory, yourEar, hearYou;
     std::atomic<int> youIn { -1 };               // the species you play in, or -1
     std::atomic<float> youX { 0 }, youY { 0 }, inputLevel { 0 };
     bool inputOpen = false;

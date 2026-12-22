@@ -7,6 +7,49 @@
 // Every unit is also a piece of food. The built-in units are synthesised; Corpus.h makes them from a folder of recordings.
 namespace swarmscape
 {
+// How a sound moves, without what it sounds like: its loudness and its brightness over time, in 48 steps. A throat borrows it.
+struct Gesture
+{
+    static constexpr int size = 48;
+    struct Point { float level = 1, pitch = 0; }; // 0..1, and octaves from its middle, at most 1
+    std::array<Point, size> points {};
+    float seconds = 0.7f;
+
+    Point at (float along) const // 0..1, and round again
+    {
+        const float x = (along - std::floor (along)) * (float) size, f = x - std::floor (x);
+        const auto &a = points[(size_t) x % (size_t) size], &b = points[((size_t) x + 1) % (size_t) size];
+        return { a.level + f * (b.level - a.level), a.pitch + f * (b.pitch - a.pitch) };
+    }
+
+    void take (const std::vector<float>& x, float sampleRate)
+    {
+        const size_t n = x.size() / (size_t) size;
+        if (n < 8) return;
+        seconds = (float) x.size() / sampleRate;
+        std::array<float, size> level {}, pitch {};
+        float loudest = 1.0e-6f, middle = 0, weight = 1.0e-9f;
+        for (size_t k = 0; k < (size_t) size; ++k)
+        {
+            float energy = 0;
+            int crossings = 1;
+            for (size_t i = k * n; i < (k + 1) * n; ++i) { energy += x[i] * x[i]; crossings += i > 0 && (x[i] < 0) != (x[i - 1] < 0); }
+            level[k] = std::sqrt (energy / (float) n);
+            pitch[k] = std::log2 ((float) crossings);
+            loudest = std::max (loudest, level[k]);
+            middle += energy * pitch[k];
+            weight += energy;
+        }
+        middle /= weight;
+        const auto bend = [&] (size_t k) { return std::clamp (pitch[k] - middle, -1.0f, 1.0f) * std::min (1.0f, 4.0f * level[k] / loudest); }; // silence has no pitch
+        for (size_t k = 0; k < (size_t) size; ++k)
+        {
+            const size_t before = k > 0 ? k - 1 : k, after = std::min (k + 1, (size_t) size - 1);
+            points[k] = { level[k] / loudest, 0.25f * bend (before) + 0.5f * bend (k) + 0.25f * bend (after) };
+        }
+    }
+};
+
 struct SoundUnit
 {
     std::vector<float> samples;
@@ -22,9 +65,11 @@ struct SoundUnit
     // The same sound an octave, two octaves... down in sample rate, without the frequencies that would not fit. Grains that play a sound much
     // faster than it was recorded read these, so nothing folds back as digital harshness.
     std::vector<std::vector<float>> halves;
+    Gesture gesture; // worked out along with them
 
     void makeHalves()
     {
+        gesture.take (samples, 48000.0f);
         constexpr int reach = 23; // a windowed sinc that keeps up to 0.45 of the new sample rate
         std::array<float, 2 * reach + 1> tap {};
         float sum = 0;

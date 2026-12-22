@@ -16,6 +16,7 @@ struct Ancestor
     double day = 0;
     float hz = 440, earHz = 0;
     swarmscape::Stomach stomach;         // what the eater did to it
+    float throat = 0;                    // how much of it the singer made itself, new, rather than from the step before
     std::array<float, swarmscape::Hearing::numBands> bands {}; // its spectrum, the strongest band at 1
     std::shared_ptr<const std::vector<juce::int16>> audio;     // 48 kHz. Null if it is no longer kept
 
