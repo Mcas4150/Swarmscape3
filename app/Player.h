@@ -36,7 +36,7 @@ public:
     }
 
     // Audio thread. Mixes into what the world plays.
-    void next (float& l, float& r, float level, double sampleRate)
+    void next (float* out, int channels, float level, double sampleRate) // the front pair comes first
     {
         const Clip* want = wanted.load();
         const float slope = (float) (1.0 / (0.005 * sampleRate));
@@ -48,8 +48,7 @@ public:
         else if (now != nullptr) fade = juce::jmin (1.0f, fade + slope);
         const bool busy = now != nullptr;
         world += (float) (1.0 / (0.05 * sampleRate)) * ((busy ? 0.15f : 1.0f) - world);
-        l *= world;
-        r *= world;
+        for (int i = 0; i < channels; ++i) out[i] *= world;
         if (! busy) return;
         const auto i = (size_t) at;
         if (i + 1 >= now->samples.size())
@@ -61,8 +60,8 @@ public:
             return;
         }
         const float f = (float) (at - (double) i), s = level * fade * (now->samples[i] + f * (now->samples[i + 1] - now->samples[i]));
-        l += s;
-        r += s;
+        out[0] += s;
+        out[1] += s;
         at += swarmscape::SoundBank::sampleRate / sampleRate;
         position = (int) at;
     }

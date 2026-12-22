@@ -109,6 +109,9 @@ public:
         returns.setTooltip ("On: an extinct species comes back after 30 days. Off: extinction is final, and the collapse is the piece.");
         returns.onClick = [this] { speciesReturn = returns.getToggleState(); };
         setup.onClick = [this] { showSetup(); };
+        layoutButton.setTooltip ("Stereo, or four or eight speakers in a circle around you. You sit in the middle of the map, facing its top.");
+        layoutButton.onClick = [this] { showLayouts(); };
+        addAndMakeVisible (layoutButton);
         loadButton.setTooltip ("Build a new world from a folder of recordings. You can also drop a folder or a sound file on the window.");
         loadButton.onClick = [this]
         {
@@ -139,7 +142,7 @@ public:
         gatherer.live (current);
 
         setSize (1440, 920);
-        if (openAudio) { gatherer.start(); setAudioChannels (0, 2); }
+        if (openAudio) { gatherer.start(); if (const int n = settings().getIntValue ("speakers"); n == 4 || n == 8) ring = n; pairs = settings().getBoolValue ("speakerPairs"); setAudioChannels (0, outputs()); showSpeakers(); }
         startTimerHz (30);
     }
 
@@ -223,7 +226,7 @@ public:
         if (on == inputOpen) return;
         inputOpen = on;
         const auto state = deviceManager.createStateXml();
-        setAudioChannels (on ? 1 : 0, 2, state.get());
+        setAudioChannels (on ? 1 : 0, outputs(), state.get());
         if (on)
         {
             auto s = deviceManager.getAudioDeviceSetup();
@@ -237,6 +240,49 @@ public:
             if (device == nullptr || device->getActiveInputChannels().isZero()) say ("No microphone found: choose one in Audio setup");
         }
     }
+
+    // ---- Speakers ----
+    int outputs() const { return ring > 0 ? ring.load() : 2; }
+    int openOutputs() { const auto* d = deviceManager.getCurrentAudioDevice(); return d == nullptr ? 0 : d->getActiveOutputChannels().countNumberOfSetBits(); }
+
+    void showLayouts()
+    {
+        juce::PopupMenu menu;
+        const bool free = ! recorder.isRecording(); // a file can't change its number of channels
+        if (! free) menu.addSectionHeader ("Not while recording");
+        for (const int n : { 0, 4, 8 }) menu.addItem (n == 0 ? "Stereo" : n == 4 ? "Quad: four around you" : "Octo: eight around you", free, ring == n, [this, n] { setSpeakers (n, pairs, true); });
+        menu.addSeparator();
+        menu.addItem ("Outputs run clockwise from the front left", free && ring > 0, ! pairs, [this] { setSpeakers (ring, false, true); });
+        menu.addItem ("Outputs run in left and right pairs, front to back", free && ring > 0, pairs, [this] { setSpeakers (ring, true, true); });
+        menu.addSeparator();
+        menu.addItem ("Play noise from each speaker in turn", openOutputs() >= outputs(), false, [this] { testFrom = 0; });
+        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (layoutButton));
+    }
+
+    void setSpeakers (int count, bool inPairs, bool withDevice)
+    {
+        const bool reopen = count != ring;
+        ring = count;
+        pairs = inPairs;
+        if (withDevice)
+        {
+            settings().setValue ("speakers", count);
+            settings().setValue ("speakerPairs", inPairs);
+            settings().saveIfNeeded();
+            if (reopen)
+            {
+                const auto state = deviceManager.createStateXml();
+                setAudioChannels (inputOpen ? 1 : 0, outputs(), state.get());
+                auto s = deviceManager.getAudioDeviceSetup();
+                s.useDefaultOutputChannels = true; // the first ones; Audio setup can choose others
+                deviceManager.setAudioDeviceSetup (s, true);
+            }
+        }
+        showSpeakers();
+        if (withDevice && openOutputs() < outputs()) say ((count == 4 ? "Quad" : "Octo") + juce::String (" needs ") + juce::String (count) + " outputs and this device has " + juce::String (openOutputs()) + ": playing stereo");
+    }
+
+    void showSpeakers() { layoutButton.setButtonText (ring == 0 ? "Stereo" : ring == 4 ? "Quad" : "Octo"); }
 
     // ---- You ----
     void showJoining()
@@ -465,7 +511,7 @@ public:
             return;
         }
         const auto file = Patches::home().getChildFile ("Swarmscape " + timeStamp() + ".wav");
-        if (! recorder.start (file, sampleRate)) { soundsLabel.setText ("Could not write to " + Patches::home().getFullPathName(), juce::dontSendNotification); return; }
+        if (! recorder.start (file, sampleRate, outputs())) { soundsLabel.setText ("Could not write to " + Patches::home().getFullPathName(), juce::dontSendNotification); return; }
         file.withFileExtension ("swarmscape").replaceWithText (capture().toJson());
         patches.find();
         record.setToggleState (true, juce::dontSendNotification);
@@ -536,6 +582,10 @@ public:
         const auto p = readParams();
         const float fade = (float) (1.0 / (0.03 * sampleRate));
         const int channels = info.buffer->getNumChannels();
+        const bool wide = p.ring > 0 && channels >= p.ring, inPairs = pairs;
+        const int heard = wide ? p.ring : 2;
+        const float fall = (float) std::exp (-1.0 / (0.15 * sampleRate));
+        if (testFrom.exchange (-1) >= 0) testing = 0;
         for (int n = 0; n < info.numSamples; ++n)
         {
             float l = 0, r = 0;
@@ -544,27 +594,25 @@ public:
             change += juce::jlimit (-fade, fade, (arriving.load (std::memory_order_relaxed) == nullptr ? 1.0f : 0.0f) - change);
             gate += juce::jlimit (-fade, fade, (soundOn ? 1.0f : 0.0f) - gate);
             playing->engine.processSample (p, l, r, input != nullptr ? input[n] : 0.0f);
-            l *= change;
-            r *= change;
-
-            tape[0][(size_t) taped] = l;
-            tape[1][(size_t) taped] = r;
+            // Without enough outputs the ring is still worked out, for recordings and the map, and you hear the stereo mix.
+            const auto& round = playing->engine.speakers();
+            std::array<float, swarmscape::Ring::most> out { l, r };
+            if (p.ring > 0) for (int i = 0; i < p.ring; ++i) tape[(size_t) swarmscape::Ring::output (i, p.ring, inPairs)][(size_t) taped] = round[(size_t) i] * change;
+            else { tape[0][(size_t) taped] = l * change; tape[1][(size_t) taped] = r * change; }
+            if (wide) out = round;
             const auto& chorus = playing->engine.getChorus();
             for (size_t s = 0; s < 3; ++s) choir[s][(size_t) taped] = chorus[s] * change;
             if (++taped == (int) tape[0].size()) writeTape();
 
-            l *= gate;
-            r *= gate;
-            player.next (l, r, p.level, sampleRate);
-            if (channels > 1)
-            {
-                info.buffer->setSample (0, info.startSample + n, l);
-                info.buffer->setSample (1, info.startSample + n, r);
-            }
-            else if (channels == 1)
-                info.buffer->setSample (0, info.startSample + n, 0.5f * (l + r));
+            for (int i = 0; i < heard; ++i) out[(size_t) i] *= change * gate;
+            player.next (out.data(), heard, p.level, sampleRate);
+            if (testing >= 0) testing = noise (out, heard, testing);
+            for (int i = 0; i < p.ring; ++i) speakerLevels[(size_t) i] = juce::jmax (speakerLevels[(size_t) i] * fall, std::abs (wide ? out[(size_t) i] : round[(size_t) i] * change));
+            if (channels == 1) info.buffer->setSample (0, info.startSample + n, 0.5f * (out[0] + out[1]));
+            else for (int i = 0; i < heard; ++i) info.buffer->setSample (swarmscape::Ring::output (i, heard, inPairs), info.startSample + n, out[(size_t) i]);
         }
         writeTape();
+        for (int i = channels == 1 ? 1 : heard; i < channels; ++i) info.buffer->clear (i, info.startSample, info.numSamples); // it may still hold the microphone
 
         sincePicture += info.numSamples;
         if (sincePicture > sampleRate / 40.0)
@@ -712,6 +760,8 @@ public:
         place (next, 34);
         place (save, 74);
         setup.setBounds (top.removeFromRight (106));
+        top.removeFromRight (8);
+        layoutButton.setBounds (top.removeFromRight (78));
         auto line = r.removeFromTop (32);
         soundsLabel.setBounds (line.removeFromRight (line.getWidth() * 3 / 10));
         statusArea = line;
@@ -802,6 +852,7 @@ private:
         p.world.youY = youY;
         p.world.youEar = swarmscape::Hearing::bandOf (std::log2 (yourEar.load())) / (float) (swarmscape::Hearing::numBands - 1);
         p.timeSpeed = timeSpeed;
+        p.ring = ring;
         p.level = level;
         p.grainMs = grainMs;
         p.grainHz = grainHz;
@@ -816,6 +867,19 @@ private:
         p.findGap = findGap;
         p.giveWay = giveWay;
         return p;
+    }
+
+    // Half a second of soft noise from each speaker in turn. Returns where it has got to, or -1 at the end.
+    int noise (std::array<float, swarmscape::Ring::most>& out, int count, int at)
+    {
+        const int length = (int) (0.6 * sampleRate), sounding = (int) (0.5 * sampleRate), i = at % length;
+        if (i < sounding)
+        {
+            const float white = noiseSource.range (-1, 1);
+            noiseLow += 0.15f * (white - noiseLow);
+            out[(size_t) (at / length)] += 0.5f * noiseLow * std::sin (juce::MathConstants<float>::pi * (float) i / (float) sounding);
+        }
+        return at + 1 < count * length ? at + 1 : -1;
     }
 
     void takePicture()
@@ -835,20 +899,24 @@ private:
         p.ground = ground;
         p.transform = transform;
         p.throat = throat;
+        p.ring = ring;
+        p.pairs = pairs;
+        p.speakers = speakerLevels;
         pictures.publish();
     }
 
     void writeTape()
     {
-        const float* const channels[] { tape[0].data(), tape[1].data() };
-        if (taped > 0) recorder.write (channels, taped);
+        std::array<const float*, swarmscape::Ring::most> channels {};
+        for (size_t i = 0; i < channels.size(); ++i) channels[i] = tape[i].data();
+        if (taped > 0) recorder.write (channels.data(), taped); // takes as many as the file has
         nicheView.spectrum.push (choir, taped);
         taped = 0;
     }
 
     void showSetup()
     {
-        auto selector = std::make_unique<juce::AudioDeviceSelectorComponent> (deviceManager, 0, inputOpen ? 1 : 0, 1, 2, false, false, true, false);
+        auto selector = std::make_unique<juce::AudioDeviceSelectorComponent> (deviceManager, 0, inputOpen ? 1 : 0, 1, outputs(), false, false, true, false);
         selector->setSize (460, 320);
         juce::DialogWindow::LaunchOptions o;
         o.content.setOwned (selector.release());
@@ -874,6 +942,12 @@ private:
     std::atomic<int> youIn { -1 };               // the species you play in, or -1
     std::atomic<float> youX { 0 }, youY { 0 }, inputLevel { 0 };
     bool inputOpen = false;
+    std::atomic<int> ring { 0 }, testFrom { -1 };  // speakers around the listener, 0 for stereo; asks for the test
+    std::atomic<bool> pairs { false };
+    int testing = -1;                              // audio thread, as are the next three
+    float noiseLow = 0;
+    swarmscape::Random noiseSource { 5 };
+    swarmscape::Ring::Gains speakerLevels {};
     std::atomic<int> solo { -1 };
     std::atomic<float> findGap, giveWay;
     std::atomic<int> listenTo { 0 };
@@ -881,7 +955,7 @@ private:
 
     double sampleRate = 48000.0, sincePicture = 0;
     float gate = 0.0f, change = 1.0f;
-    std::array<std::array<float, 512>, 2> tape {};
+    std::array<std::array<float, 512>, swarmscape::Ring::most> tape {}; // stereo, or one for each speaker
     std::array<std::array<float, 512>, 3> choir {}; // each species on its own, for the spectrogram
     int taped = 0;
     Latest<Picture> pictures;
@@ -902,7 +976,7 @@ private:
     struct Glide { double from, to, began; };
     std::map<juce::String, Glide> gliding; // knobs on their way to a patch
     juce::String notice;
-    juce::TextButton listen { "Listen" }, join { "Join" }, sound { "Sound" }, record { "Record" }, save { "Save" }, previous { "<" }, next { ">" }, patchButton { "Patches" }, restart { "New world" }, loadButton { "Load sounds" }, setup { "Audio setup" };
+    juce::TextButton listen { "Listen" }, join { "Join" }, sound { "Sound" }, record { "Record" }, save { "Save" }, previous { "<" }, next { ">" }, patchButton { "Patches" }, restart { "New world" }, loadButton { "Load sounds" }, setup { "Audio setup" }, layoutButton { "Stereo" };
     juce::ToggleButton returns { "Species return" };
     juce::Label soundsLabel;
     std::unique_ptr<juce::FileChooser> chooser;
@@ -998,6 +1072,36 @@ private:
             float lo = 0, hi = 0, lo2 = 0, hi2 = 0;
             reader->readMaxLevels (0, reader->lengthInSamples, lo, hi, lo2, hi2);
             std::printf ("recorded peaks: %.3f %.3f\n", (double) juce::jmax (-lo, hi), (double) juce::jmax (-lo2, hi2));
+        }
+
+        // Eight speakers: all of them must sound, a recording must have eight channels, and two outputs must still get stereo.
+        {
+            c.setSpeakers (8, true, false);
+            c.soundOn = true;
+            wav.deleteFile();
+            c.recorder.start (wav, 48000.0, c.outputs());
+            juce::AudioBuffer<float> eight (8, 1600);
+            float quietest = 1;
+            for (int i = 0; i < 60; ++i) { eight.clear(); c.getNextAudioBlock (juce::AudioSourceChannelInfo (eight)); juce::Thread::sleep (2); }
+            for (int k = 0; k < 8; ++k) quietest = juce::jmin (quietest, eight.getMagnitude (k, 0, 1600));
+            c.recorder.stop();
+            const std::unique_ptr<juce::AudioFormatReader> file8 (formats.createReaderFor (wav));
+            c.getNextAudioBlock (juce::AudioSourceChannelInfo (buffer));
+            const float two = buffer.getMagnitude (0, 1600);
+            c.soundOn = false;
+            eight.clear();
+            for (int i = 0; i < 4; ++i) c.getNextAudioBlock (juce::AudioSourceChannelInfo (eight)); // fades out
+            int right = 0;
+            c.testFrom = 0;
+            for (int k = 0; k < 8; ++k) // the test noise: one speaker at a time, in order
+            {
+                int loudest = 0;
+                std::array<float, 8> top {};
+                for (int i = 0; i < 18; ++i) { c.getNextAudioBlock (juce::AudioSourceChannelInfo (eight)); for (int j = 0; j < 8; ++j) top[(size_t) j] = juce::jmax (top[(size_t) j], eight.getMagnitude (j, 0, 1600)); }
+                for (int j = 0; j < 8; ++j) if (top[(size_t) j] > top[(size_t) loudest]) loudest = j;
+                right += loudest == swarmscape::Ring::output (k, 8, true) && top[(size_t) loudest] > 0.01f;
+            }
+            std::printf ("eight speakers: %s, quietest %.4f, stereo %.3f, %d found by the test noise, %d channels recorded\n", file8 != nullptr && file8->numChannels == 8 && file8->lengthInSamples == 96000 && quietest > 0 && two > 0 && right == 8 ? "ok" : "FAIL", (double) quietest, (double) two, right, file8 != nullptr ? (int) file8->numChannels : 0);
         }
 
         // The microphone, from input samples to food, without a device: three whistles at 44.1 kHz.
@@ -1111,7 +1215,7 @@ private:
             setUsingNativeTitleBar (true);
             setContentOwned (new MainComponent (true, juce::Time::getMillisecondCounter()), true);
             setResizable (true, true);
-            setResizeLimits (1260, 800, 2600, 1800);
+            setResizeLimits (1320, 800, 2600, 1800);
             centreWithSize (getWidth(), getHeight());
             setVisible (true);
         }

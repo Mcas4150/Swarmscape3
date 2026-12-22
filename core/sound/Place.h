@@ -32,7 +32,6 @@ public:
     {
         inL = spread (inL, 0);
         inR = spread (inR, 1);
-        std::array<float, 8> heard;
         float sum = 0;
         for (size_t i = 0; i < lines.size(); ++i)
         {
@@ -46,6 +45,9 @@ public:
         outL = 0.5f * (heard[0] - heard[2] + heard[4] - heard[6]);
         outR = 0.5f * (heard[1] - heard[3] + heard[5] - heard[7]);
     }
+
+    // The same moment for a ring of speakers: each gets its own delay lines, so the place is all around, as loud as in stereo.
+    float speaker (int i, int count) const { return 0.5f * (count == 4 ? heard[(size_t) i] - heard[(size_t) i + 4] : heard[(size_t) i]); }
 
 private:
     static constexpr int lineSize = 8192, smearSize = 2048;
@@ -66,7 +68,7 @@ private:
     std::array<std::array<std::array<float, smearSize>, 3>, 2> smear {};
     std::array<int, 8> length {};
     std::array<int, 3> smearLength {};
-    std::array<float, 8> keep {}, dull {};
+    std::array<float, 8> keep {}, dull {}, heard {};
     float rate = 48000, damping = 0.5f, seconds = -1;
     int now = 0;
 };

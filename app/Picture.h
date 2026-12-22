@@ -21,6 +21,9 @@ struct Picture
     std::array<float, swarmscape::Hearing::numBands> bands {};
     std::array<const swarmscape::SoundUnit*, SoundSet::maxLive> live {};
     juce::uint32 serial = 0;
+    int ring = 0;                                   // speakers around the listener, or 0 for stereo
+    bool pairs = false;                             // how they are numbered
+    swarmscape::Ring::Gains speakers {};            // how loud each one is
 
     bool alive (int agent) const { return juce::isPositiveAndBelow (agent, (int) World::numAgents) && world.agents[(size_t) agent].alive; }
     juce::String nameOf (int agent) const { return world.agents[(size_t) agent].you ? juce::String ("You") : look::name (world.agents[(size_t) agent].species, world.agents[(size_t) agent].id); }

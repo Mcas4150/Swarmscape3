@@ -135,6 +135,18 @@ public:
             }
         }
 
+        // Where the speakers stand, numbered as on your interface, glowing with what they play.
+        for (int i = 0; i < picture.ring; ++i)
+        {
+            const float turnTo = juce::MathConstants<float>::twoPi * swarmscape::Ring::turn (i, picture.ring), loud = juce::jlimit (0.0f, 1.0f, 1.5f * std::sqrt (picture.speakers[(size_t) i]));
+            const auto at = place ({ 0.97f * std::sin (turnTo), 0.97f * std::cos (turnTo), 0 });
+            g.setColour (look::text.withAlpha (0.06f + 0.22f * loud));
+            g.fillEllipse (circle (at, 12.0f + 5.0f * loud));
+            g.setFont (SwarmLook::font (13.0f, true));
+            g.setColour (look::text.withAlpha (0.55f + 0.45f * loud));
+            g.drawText (juce::String (swarmscape::Ring::output (i, picture.ring, picture.pairs) + 1), circle (at, 12.0f), juce::Justification::centred);
+        }
+
         // Weather: a soft patch of its own colour, named at its centre.
         for (const auto& f : picture.world.weather.fronts)
             if (const float felt = f.power() * picture.weather; f.kind >= 0 && felt > 0.01f)

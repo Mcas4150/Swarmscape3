@@ -17,12 +17,12 @@ modulation to blocks or ticks.
 ```bash
 cmake -G Ninja -B build -DCMAKE_BUILD_TYPE=Release     # JUCE from ~/Downloads/Software/JUCE, or -DJUCE_DIR=...
 cmake --build build -j 6
-ctest --test-dir build -j 4 --output-on-failure        # core, grain and throat run on their own: they measure CPU time
+ctest --test-dir build -j 4 --output-on-failure        # core, grain, throat and ring run on their own: they measure CPU time
 Swarmscape.app/Contents/MacOS/Swarmscape --snapshot /tmp/shot.png [folder of sounds]
 ```
 
 - A single test needs no CMake: `clang++ -std=c++17 -O3 -Wall -Wextra tests/life_test.cpp -o /tmp/life && /tmp/life`.
-- `--snapshot` opens no audio device. It writes `shot0..4.png` (three tabs, you, and Lineage), and checks lineage, patches, moments, recording, the microphone and joining in.
+- `--snapshot` opens no audio device. It writes `shot0..4.png` (three tabs, you, and Lineage), and checks lineage, patches, moments, recording, the microphone, joining in and eight speakers.
   Look at the pictures after any change to the interface.
 - **Known failure:** `grain` allows 60% of a core, and its two deliberate worst cases (everything at maximum at 400x) go over: 61-73% with 96
   agents and 93-104% with 144, depending on what else the Mac is doing. Normal use is about 9%. Don't raise the limit to hide it.
@@ -33,6 +33,7 @@ Swarmscape.app/Contents/MacOS/Swarmscape --snapshot /tmp/shot.png [folder of sou
 - `core/` has **no JUCE** and allocates nothing while running (it should run on an ESP32-S3 later). The app hands it finished `SoundUnit`s.
 - Every sound the app makes gets a `uid` from `Habitat::remember`; the engine reports the parent in `Relic::parent`. A sound without one breaks the Lineage tab.
 - Don't tie a way of processing sound to a species: species are tied to ranges, so it would fix each range's sound. Use genes.
+- The ring of speakers is an extra output. Nothing the agents hear may depend on it (`ring_test` checks that worlds are identical).
 - `World::live` is for agents, `World::play` for the person who joined (`Agent::you`). You are never saved, never breed, and don't count when deciding whether a
   species is extinct.
 - Audio thread: no locks, files, allocation or printing. Threads talk through `Latest<Picture>`, `offer()` and `waitingRelic()` only.

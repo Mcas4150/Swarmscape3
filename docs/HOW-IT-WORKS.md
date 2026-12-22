@@ -6,7 +6,7 @@
 11. [Weather](#11-weather) · 12. [The microphone](#12-the-microphone) · 13. [Every knob](#13-every-knob) · 14. [The window](#14-the-window) ·
 15. [Patches, moments, files](#15-patches-moments-files) · 16. [Threads](#16-threads) · 17. [Tests](#17-tests) · 18. [Limits](#18-known-limits) · 19. [Ideas](#19-ideas-not-built) ·
 20. [The ground remembers](#20-the-ground-remembers) · 21. [You as a creature](#21-you-as-a-creature) ·
-22. [Lineage](#22-lineage) · 23. [Stomachs](#23-stomachs) · 24. [Throats](#24-throats)
+22. [Lineage](#22-lineage) · 23. [Stomachs](#23-stomachs) · 24. [Throats](#24-throats) · 25. [Speakers](#25-speakers)
 
 ## 1. In one minute
 
@@ -227,7 +227,7 @@ Double-click a knob to put it back.
 - A **moment** is the knobs and the exact world: agents (not you), genes, songs, weather, the ground, random state, the folder of sounds, and the audio of remains and mouthfuls in use.
   `~/Music/Swarmscape/*.swarmscape`, usually a few MB. If the folder of sounds has changed, you get the knobs and a new world. Old
   `.auspex` moments open too; knobs they don't know are set so that they sound as they did.
-- **Record** writes a 24-bit WAV to `~/Music/Swarmscape`, with a moment of when it began.
+- **Record** writes a 24-bit WAV (stereo, or a channel per speaker) to `~/Music/Swarmscape`, with a moment of when it began.
 
 All are readable JSON, except the audio inside.
 
@@ -256,6 +256,7 @@ All are readable JSON, except the audio inside.
 | you | the ground's memory and colour; your voice, being eaten, hunger, dying and returning, kin learning from you |
 | stomach | stretching, folding, shattering, and that voices thin out less with them |
 | throat | pulses, purity, exact starts, borrowed rhythm, CPU, and six worlds with and without |
+| ring | four and eight speakers: placing, loudness, no jumps, the same world as in stereo, CPU |
 | life | weather, remains, **feeding on voices**, solo, family records, replay |
 
 `Swarmscape --snapshot file.png [folder]` checks the app itself: patches, moments, recording, the microphone path, and a picture of each tab.
@@ -266,11 +267,11 @@ All are readable JSON, except the audio inside.
 - A mouthful reaches its eater a few milliseconds of real time later. In very fast worlds that is several days, and only some are copied.
 - A saved world continues exactly only in the engine; in the app, when mouthfuls arrive depends on the computer.
 - With *Transform* at 0, voices become narrow and resonant after many bites. Up, they stay broader but lose resemblance to the recording.
-- Stereo only. Nobody has tuned the starter patches by ear yet.
+- Four or eight speakers in one flat circle only, and no headphone version of it. Nobody has tuned the starter patches by ear yet.
 
 ## 19. Ideas, not built
 
-MIDI and knob automation; quad or VBAP; ESP32-S3 speakers that each carry a part of the world; the May-Leonard equations as climate (parked).
+MIDI and knob automation; speakers above you, or in other shapes; ESP32-S3 speakers that each carry a part of the world; the May-Leonard equations as climate (parked).
 
 ## 20. The ground remembers
 
@@ -368,3 +369,21 @@ frogs, birds and everything between them.
 - Not tied to species: a frog can evolve in the high species and a bird in the low one.
 - You have no throat of this kind. You brought your own.
 - In Lineage, "30% throat" is how much of a piece its singer made itself. The line back to a recording follows the rest.
+
+## 25. Speakers
+
+`core/sound/Ring.h`; the *Stereo / Quad / Octo* button
+
+You sit in the middle of the map, facing its top. Quad puts speakers at 45, 135, 225 and 315 degrees; Octo at 22.5 and every 45 from there, so both have
+a front pair and no centre speaker.
+
+- **Placing.** An agent sounds from the two speakers nearest its direction, at constant power. Within about a third of the way to the edge it opens up, until right at the
+  centre it comes from everywhere, so nothing jumps as it passes you. The movement is worked out sample by sample, and in fast worlds is audio-rate too.
+- **Near and far** (depth on the map) are the same as in stereo: loudness, treble, reverb. The reverb comes from all speakers, each with delay lines of its own.
+- **The world doesn't notice.** Agents hear the same mix whatever you listen on, so a moment develops alike in stereo and in the round.
+- **Numbering.** Clockwise from the front left, or in left and right pairs from front to back. The map shows each speaker with the number of its output, glowing with what
+  it plays. **Play noise from each speaker in turn** checks the wiring; it goes clockwise from the front left, and works with Sound off.
+- Outputs are the first ones of the device, or those chosen in *Audio setup*. With too few you hear the stereo mix.
+- **Recordings** have one channel per speaker, numbered like the outputs, **even if the device has only two**. The layout can't change while recording.
+- In Lineage, single pieces play from the front pair.
+- The layout belongs to your room: it is remembered by the app and not stored in patches or moments.

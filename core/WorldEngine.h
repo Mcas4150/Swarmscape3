@@ -7,6 +7,7 @@
 #include "sound/GrainVoice.h"
 #include "sound/Hearing.h"
 #include "sound/Place.h"
+#include "sound/Ring.h"
 #include "sound/Stomach.h"
 #include "sound/Throat.h"
 #include "sound/YourVoice.h"
@@ -22,6 +23,7 @@ struct WorldEngineParams
     WorldParams world;
     float timeSpeed = 1.0f;       // world seconds per real second. Above about 50 the calls themselves run at audio rate.
     float level = 0.5f;
+    int ring = 0;                 // 4 or 8: also work out the sound for that many speakers around the listener. The world doesn't notice
 
     float grainMs = 25.0f;
     float grainHz = 40.0f;        // grains per second in each stream; above about 30 a steady stream is heard as a pitch
@@ -82,6 +84,7 @@ public:
 
         float l = 0, r = 0;
         farL = farR = everyone = 0;
+        if (p.ring > 0) round.fill (0.0f);
         if (sinceRelic < 1.0e9f) sinceRelic += 1.0f;
         chorus.fill (0.0f);
         for (size_t i = 0; i < voices.size(); ++i) heard[i] = voices[i].out; // so every agent hears the same previous sample
@@ -95,7 +98,10 @@ public:
         level += 0.001f * (p.level - level);
         left = std::tanh (level * l);
         right = std::tanh (level * r);
+        for (int i = 0; i < p.ring; ++i) round[(size_t) i] = std::tanh (level * (round[(size_t) i] + place.speaker (i, p.ring)));
     }
+
+    const Ring::Gains& speakers() const { return round; } // the latest sample for each speaker of the ring
 
     void restart (uint32_t seed)
     {
@@ -148,6 +154,7 @@ private:
         float waiting = 0;                     // world seconds it will still hold back a call
         float envelope = 0, decay = 0.999f;    // read by each grain as it starts, so a call can begin at any instant without a click
         float gain = 0, wantGain = 0, panL = 0.7f, panR = 0.7f, wantL = 0.7f, wantR = 0.7f, moveSpeed = 0.0005f;
+        Ring::Gains pan {}, wantPan {};        // the same for each speaker of a ring
         int link = -1, wantLink = -1;          // who it is listening to
         float linkDepth = 0, wantDepth = 0;
         float feelsPitch = 1, feelsPosition = 1, feelsOnsets = 1, feelsLevel = 1, onsetGene = 1; // worked out from its genes each tick
@@ -264,12 +271,22 @@ private:
         v.panR += v.moveSpeed * (v.wantR - v.panR);
         v.shown += 0.001f * ((p.solo < 0 || p.solo == index ? 1.0f : 0.0f) - v.shown);
         everyone += v.out * v.gain * (v.panL + v.panR);
+        if (p.ring > 0) speak (v, v.shown * v.out * v.gain);
         const float left = v.shown * v.out * v.gain * v.panL, right = v.shown * v.out * v.gain * v.panR, send = p.space * v.farness;
         l += left;
         r += right;
         farL += left * send;
         farR += right * send;
         chorus[(size_t) a.species] += v.out * v.gain;
+    }
+
+    void speak (Voice& v, float s)
+    {
+        for (size_t i = 0; i < round.size(); ++i)
+        {
+            v.pan[i] += v.moveSpeed * (v.wantPan[i] - v.pan[i]);
+            round[i] += s * v.pan[i];
+        }
     }
 
     // The place an agent stands in rings along with it.
@@ -310,6 +327,7 @@ private:
         hearYou += 0.001f * (p.hearYou - hearYou);
         everyone += v.out * v.gain * (v.panL + v.panR);
         const float audible = v.shown * v.gain * std::clamp (eaten + hearYou * s, -1.5f, 1.5f), send = p.space * v.farness;
+        if (p.ring > 0) speak (v, audible);
         l += audible * v.panL;
         r += audible * v.panR;
         farL += audible * v.panL * send;
@@ -487,6 +505,7 @@ private:
         const float angle = 0.7853982f * (1.0f + std::clamp (a.position.x, -1.0f, 1.0f));
         v.wantL = std::cos (angle);
         v.wantR = std::sin (angle);
+        if (p.ring > 0) v.wantPan = Ring::at (a.position.x, a.position.y, p.ring);
         v.moveSpeed = std::min (0.3f, 0.0005f * std::max (1.0f, p.timeSpeed)); // fast worlds pan at audio rate too
         const float far = 0.5f - 0.5f * std::clamp (a.position.z, -1.0f, 1.0f) + 0.5f * a.sky.fog; // 0 close, 1 far. Fog puts everything further away
         v.farness = 0.25f + 1.25f * far;
@@ -529,6 +548,7 @@ private:
     Place place;
     YourVoice yours;
     float yourSample = 0, hearYou = 0;
+    Ring::Gains round {};
     float farL = 0, farR = 0, everyone = 0, sinceRelic = 0;
     std::vector<float> memory = std::vector<float> ((size_t) World::numAgents * (size_t) memorySize);
     Relic relic = [] { Relic r; r.samples.resize ((size_t) memorySize); return r; }();
