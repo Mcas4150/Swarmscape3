@@ -218,10 +218,12 @@ Double-click a knob to put it back.
 
 ## 14. The window
 
-- **The world.** Soft glows are families of sounds, dots the recordings (bright when they can be eaten). An agent's outline is its species, its middle the family of
-  its voice, blending as it digests. Rings are calls; thin white lines show who modulates whom; **a line with dots running along it is one agent
-  feeding on another's voice**, in the eater's colour. A curved thread joins a pair. A shared glow with a pitch is a fused flock. Small ones are larvae, closed ovals cocoons. Coloured patches with a name are weather. The wide
+- **The world.** Soft glows are families of sounds, dots the recordings (bright when they can be eaten). An agent's body is its species (Ochre has a broad head and a
+  tail, Moss is a leaf, Heather has swept wings), points where it swims and brightens as it sings; its core is the family of its voice, blending as it digests. Swells
+  of light are calls; thin white lines show who modulates whom; **a stream with sparks running along it is one agent feeding on another's voice**: it leaves in the
+  colour of the prey and arrives in the eater's. A curved thread joins a pair. A shared glow with a pitch is a fused flock. Small round ones are larvae, closed ovals cocoons. Coloured patches with a name are weather. The wide
   soft glow is what the ground remembers: red low, green middle, blue high. Hover over it for the frequencies. You have a white outline.
+  The bodies are drawn in `app/Creature.h`. The background is painted only every tenth picture and kept.
 - **Spectrum.** Each species' sound in its colour, with the agents beside it at the pitch where they sing.
 - **Agent.** Click an agent. What it is doing and why; its song beside its nearest kin's; what it sings, digests and was born with; where it eats and where it
   is being eaten; body, modulator, family line; all genes against the species' average. **Solo** lets you hear it alone; the world goes on as before.
