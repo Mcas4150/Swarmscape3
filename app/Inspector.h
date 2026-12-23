@@ -239,8 +239,8 @@ private:
         if (a.you) return s + (a.sky.fog > 0.05f ? " In fog: you hear less far." : "");
         const auto& sky = a.sky;
         juce::StringArray in;
-        if (sky.wind > 0.05f) in.add ("wind: its grains scatter");
-        if (sky.rain > 0.05f) in.add ("rain: it sings around " + juce::String (juce::roundToInt (swarmscape::Hearing::centre (0) * std::exp2 (sky.rainBand / 2))) + " Hz");
+        if (sky.wind > 0.05f) in.add ("wind: its grains scatter, and gusts tear at its voice");
+        if (sky.rain > 0.05f) in.add ("rain: it sings around " + juce::String (juce::roundToInt (swarmscape::Hearing::centre (0) * std::exp2 (sky.rainBand / 2))) + " Hz and rings when a drop hits it");
         if (sky.cold > 0.05f) in.add ("cold: slower and lower");
         if (sky.fog > 0.05f)  in.add ("fog: it hears less far");
         if (! in.isEmpty()) s << " In " << in.joinIntoString (", ") << ".";

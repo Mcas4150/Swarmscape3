@@ -17,12 +17,12 @@ modulation to blocks or ticks.
 ```bash
 cmake -G Ninja -B build -DCMAKE_BUILD_TYPE=Release     # JUCE from ~/Downloads/Software/JUCE, or -DJUCE_DIR=...
 cmake --build build -j 6
-ctest --test-dir build -j 4 --output-on-failure        # core, grain, throat and ring run on their own: they measure CPU time
+ctest --test-dir build -j 4 --output-on-failure        # core, grain, throat, ring and elements run on their own: they measure CPU time
 Swarmscape.app/Contents/MacOS/Swarmscape --snapshot /tmp/shot.png [folder of sounds]
 ```
 
 - A single test needs no CMake: `clang++ -std=c++17 -O3 -Wall -Wextra tests/life_test.cpp -o /tmp/life && /tmp/life`.
-- `--snapshot` opens no audio device. It writes `shot0..4.png` (three tabs, you, and Lineage), and checks lineage, patches, moments, recording, the microphone, joining in and eight speakers.
+- `--snapshot` opens no audio device. It writes `shot0..5.png` (three tabs, you, Lineage, and a storm), and checks lineage, patches, moments, recording, the microphone, joining in and eight speakers.
   Look at the pictures after any change to the interface.
 - **Known failure:** `grain` allows 60% of a core, and its two deliberate worst cases (everything at maximum at 400x) go over: 61-73% with 96
   agents and 93-104% with 144, depending on what else the Mac is doing. Normal use is about 9%. Don't raise the limit to hide it.

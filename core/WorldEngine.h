@@ -4,6 +4,7 @@
 #include <cstring>
 #include <vector>
 #include "sound/Body.h"
+#include "sound/Elements.h"
 #include "sound/GrainVoice.h"
 #include "sound/Hearing.h"
 #include "sound/Place.h"
@@ -41,6 +42,7 @@ struct WorldEngineParams
     float ground = 0.0f;          // how strongly the memory of a place colours the voices in it
     float hearYou = 0.0f;         // how much of your own voice comes back out of the speakers
     float decay = 2.0f;           // seconds until it falls silent
+    float weatherSound = 0.0f;    // how loud the rain and the wind are themselves, and how hard they hit and tear the voices
 
     // Modulation between agents, all at audio rate.
     int listenTo = Agent::nearest;    // an Agent::Relation, or byGenes
@@ -64,6 +66,8 @@ public:
         hearing.prepare (sampleRate);
         place.prepare (sampleRate);
         yours.prepare (sampleRate);
+        elements.prepare (sampleRate);
+        flutterRate = 6.2831853f * 14.0f / sampleRate;
         for (auto& v : voices) { v.steps = {}; v.bodySize = -1; v.recorded = 0; }
         memory.assign ((size_t) (World::numAgents * memorySize), 0.0f);
     }
@@ -97,7 +101,28 @@ public:
             flockPhase[f] += step;
             flockPhase[f] -= std::floor (flockPhase[f]);
         }
+        const float sky = p.world.weather > 0.0f ? p.weatherSound : 0.0f;
+        const bool outside = sky > 0.0f || elements.active();
+        float skyL = 0, skyR = 0;
+        if (outside)
+        {
+            elements.next (world.weather, p.world.weather, sky, p.solo < 0 ? p.ring : 0, skyL, skyR, round, [&] (float x, float y, float loud, float late) { land (x, y, loud * std::min (1.0f, 2.0f * sky), late); });
+            if (--gustsIn <= 0)
+            {
+                gustsIn = 64;
+                for (size_t i = 0; i < voices.size(); ++i) voices[i].wantBlow = world.agents[i].alive ? std::min (1.0f, 2.0f * sky) * elements.gustAt (world.agents[i].position) : 0.0f;
+            }
+        }
         for (int i = 0; i < World::numAgents; ++i) render (i, p, l, r);
+        if (outside)
+        {
+            unheard += 0.001f * ((p.solo < 0 ? 1.0f : 0.0f) - unheard); // not while one agent is heard alone
+            everyone += skyL + skyR; // the agents have to sing around it
+            l += unheard * skyL;
+            r += unheard * skyR;
+            farL += 0.6f * p.space * unheard * skyL;
+            farR += 0.6f * p.space * unheard * skyR;
+        }
         float aroundL, aroundR;
         place.process (farL, farR, aroundL, aroundR);
         l += aroundL;
@@ -110,6 +135,7 @@ public:
         for (int i = 0; i < p.ring; ++i) round[(size_t) i] = std::tanh (level * (round[(size_t) i] + place.speaker (i, p.ring)));
     }
 
+    const Elements& getElements() const { return elements; }
     float flockHz (int flock) const { return flock < 0 ? 0.0f : flockStep[(size_t) flock] * sampleRate; } // the pitch a fused flock sings
     const Ring::Gains& speakers() const { return round; } // the latest sample for each speaker of the ring
 
@@ -186,6 +212,8 @@ private:
         int ringing = -1, idle = 0;            // samples the body may still ring; ticks since it last looked after itself
         float fused = 0, lag = 0, lastPulse = 0; // singing with its flock
         int flock = -1;
+        Struck struck;                         // its body, hit by rain
+        float blow = 0, wantBlow = 0, rough = 0, flutter = 0; // torn by a gust
         float dull = 0, air = 1, farness = 0.3f;
         float octave = 9;                      // log2 of the frequency its own sound is heard at, before tuning
 
@@ -262,6 +290,22 @@ private:
         }
     }
 
+    // A drop has landed: the nearest agent within reach rings.
+    void land (float x, float y, float loud, float late)
+    {
+        constexpr float reach = 0.07f;
+        float nearest = reach * reach;
+        int who = -1;
+        for (int i = 0; i < World::numAgents; ++i)
+            if (const auto& a = world.agents[(size_t) i]; a.alive && ! a.you)
+                if (const float dx = a.position.x - x, dy = a.position.y - y, d = dx * dx + dy * dy; d < nearest) { nearest = d; who = i; }
+        if (who < 0) return;
+        const auto& a = world.agents[(size_t) who];
+        auto& v = voices[(size_t) who];
+        v.struck.hit (Body::resonances (bodyHz (bank.niche[(size_t) a.species], a.dna[Agent::bodySize]), a.dna[Agent::bodyShape]), a.dna[Agent::bodyRing], 0.7f * loud, late, sampleRate);
+        v.ringing = std::max (v.ringing, (int) (0.4f * sampleRate));
+    }
+
     void render (int index, const WorldEngineParams& p, float& l, float& r)
     {
         auto& v = voices[(size_t) index];
@@ -293,15 +337,27 @@ private:
         const bool together = v.flock >= 0 && v.fused > 0.01f && v.alive;
         const bool calling = v.alive && (v.envelope > 0.003f || together);
         const bool sounding = calling || v.grains.sounding() || (v.throatShare > 0.003f && v.throat.sounding());
-        if (sounding) v.ringing = (int) (0.25f * sampleRate);
-        else if (--v.ringing <= 0) { if (v.ringing == 0) { v.body.rest(); v.ground.rest(); } v.ringing = -1; v.out = 0; return; } // the body has rung out
+        if (sounding) v.ringing = std::max (v.ringing - 1, (int) (0.25f * sampleRate));
+        else if (--v.ringing <= 0) { if (v.ringing == 0) { v.body.rest(); v.ground.rest(); v.struck.rest(); } v.ringing = -1; v.out = 0; return; } // the body has rung out
         if (a.stage != Agent::cocoon || ! v.alive) v.envelope *= v.decay;
 
         const float m = v.link >= 0 ? v.linkDepth * heard[(size_t) v.link] : 0.0f;
         v.throatShare += 0.0005f * (v.wantThroat - v.throatShare);
         const bool frozen = a.stage == Agent::cocoon;
         const float onsets = calling && frozen ? 3.0f / frozenLength (p) : calling && v.envelope > 0.003f && v.throatShare < 0.98f ? (1.0f - v.fused) * std::min (baseOnsets * power2 (p.neighbourToOnsets * v.feelsOnsets * m), maxGrainHz / sampleRate) : 0.0f;
-        const GrainModulation mod { power2 (p.neighbourToPitch * v.feelsPitch * m),
+        // A gust takes hold of the voice: its pitch, its timing and its loudness flutter, each sample a little different.
+        float bent = 0, hurried = 1, torn = 1;
+        if (v.blow > 0.002f || v.wantBlow > 0.002f)
+        {
+            v.blow += 0.0004f * (v.wantBlow - v.blow);
+            v.rough += flutterRate * (windRng.range (-1, 1) - v.rough);
+            v.flutter += flutterRate * (v.rough - v.flutter);
+            const float scale = 1.0f / std::sqrt (flutterRate / 12.0f), slow = std::clamp (scale * v.flutter, -2.5f, 2.5f);
+            bent = 0.45f * v.blow * slow;
+            hurried = power2 (0.9f * v.blow * std::clamp (scale * v.rough, -2.5f, 2.5f));
+            torn = 1.0f - 0.75f * v.blow * std::clamp (0.5f + slow, 0.0f, 1.0f);
+        }
+        const GrainModulation mod { power2 (p.neighbourToPitch * v.feelsPitch * m + bent),
                                     p.neighbourToPosition * v.feelsPosition * 0.001f * SoundBank::sampleRate * m };
 
         // The common pulse, a little early or late by where it is in the flock: fractions of a sample that move as the flock does. The nearer to
@@ -316,7 +372,7 @@ private:
             v.lastPulse = pulse;
         }
 
-        float s = v.grains.process (onsets, std::min (1.0f, frozen ? 0.5f : p.irregular + 0.7f * a.sky.wind), mod, rng, [&] { return makeGrain (a, v, p, onsets); });
+        float s = v.grains.process (onsets * hurried, std::min (1.0f, frozen ? 0.5f : p.irregular + 0.7f * a.sky.wind), mod, rng, [&] { return makeGrain (a, v, p, onsets); });
         if (v.throatShare > 0.003f)
         {
             // It sings where its grains would, bends as they do, and feels the others as they do.
@@ -326,7 +382,9 @@ private:
             s += v.throatShare * (1.0f - 0.8f * v.fused) * (made - s);
         }
         s *= std::max (0.0f, 1.0f + 2.0f * p.neighbourToLevel * v.feelsLevel * m);
+        s *= torn;
         if (p.body > 0.0f) s = v.body.sing (s, p.body, sounding);
+        if (v.struck.sounding()) s += v.struck.next();
         if (v.biteDepth > 0.002f || v.wantBite > 0.0f) // hollowed out where it is being eaten
         {
             v.biteDepth += 0.0005f * (v.wantBite - v.biteDepth);
@@ -635,6 +693,10 @@ private:
     Random rng;
     Hearing hearing;
     Place place;
+    Elements elements;
+    Random windRng { 77 };
+    float flutterRate = 0.0018f, unheard = 1;
+    int gustsIn = 0;
     YourVoice yours;
     float yourSample = 0, hearYou = 0;
     Ring::Gains round {};

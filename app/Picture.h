@@ -14,6 +14,9 @@ struct Picture
     swarmscape::WorldState world;
     double day = 0;
     float ground = 0, transform = 0, throat = 0; // the knobs
+    std::array<swarmscape::Elements::Gust, swarmscape::Elements::maxGusts> gusts {};
+    struct Splash { float x = 0, y = 0, age = 100; }; // seconds since that drop fell
+    std::array<Splash, 24> splashes {};
     float weather = 0; // the knob: how strongly it is felt
     float yearPhase = 0;
     struct Voice { float loudness = 0, band = 0, depth = 0; int listeningTo = -1; float octave = 9; bool holding = false; }; // octave: log2 of the Hz it sings at

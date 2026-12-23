@@ -34,6 +34,7 @@ public:
 
         add (sky, "weather", "Weather", 0.0, 1.0, 0.4, 0.5, "Fronts cross the map. Wind scatters grains, rain fills a band, cold slows and lowers, fog dulls and shortens hearing. The seasons set the odds.", weather);
         add (sky, "change", "Change", 0.0, 1.0, 0.4, 0.5, "How often the weather comes and how quickly it moves on.", restless);
+        add (sky, "skySound", "Its sound", 0.0, 1.0, 0.5, 0.5, "How loud rain and wind are. Rain is drops that fall where it rains, and an agent that is hit rings. Gusts cross the map and tear at the voices they pass. 0: weather is silent, and only moves agents and their songs.", skySound);
 
         add (grain, "grainMs", "Size (ms)", 0.1, 200.0, 25.0, 15.0, "Health shortens it, genes vary it.", grainMs);
         add (grain, "grainHz", "Rate (Hz)", 1.0, 4000.0, 40.0, 100.0, "Grains per second in each stream; low species run at half, high at double. Fast and steady is heard as a pitch.", grainHz);
@@ -353,7 +354,7 @@ public:
         gliding.clear();
         patches.current = -1;
         // Moments from before these knobs should still sound as they did.
-        for (const auto& [id, value] : { std::pair { "agents", 48.0 }, { "song", 0.0 }, { "body", 0.0 }, { "space", 0.0 }, { "weather", 0.0 }, { "remains", 0.0 }, { "diet", 0.0 }, { "ground", 0.0 }, { "transform", 0.0 }, { "throat", 0.0 }, { "duets", 0.0 }, { "stages", 0.0 }, { "fuse", 0.0 } }) knobs[id]->setValue (value);
+        for (const auto& [id, value] : { std::pair { "agents", 48.0 }, { "song", 0.0 }, { "body", 0.0 }, { "space", 0.0 }, { "weather", 0.0 }, { "remains", 0.0 }, { "diet", 0.0 }, { "ground", 0.0 }, { "transform", 0.0 }, { "throat", 0.0 }, { "duets", 0.0 }, { "stages", 0.0 }, { "fuse", 0.0 }, { "skySound", 0.0 } }) knobs[id]->setValue (value);
         for (const auto& [id, value] : p.knobs)
             if (const auto knob = knobs.find (id); knob != knobs.end()) knob->second->setValue (value);
         applySwitches (p);
@@ -777,7 +778,7 @@ public:
         r.removeFromBottom (gap);
         const auto fill = [] (juce::Rectangle<int> area, juce::OwnedArray<Knob>& row) { layout (area.withTrimmedTop (title).reduced (6, 0).withTrimmedBottom (6), row); };
 
-        // Every knob gets the same width: twenty-one in the first row, eighteen in the second.
+        // Every knob gets the same width: twenty-one in the first row, nineteen in the second.
         const auto group = [&] (juce::Rectangle<int>& row, juce::Rectangle<int>& area, juce::OwnedArray<Knob>& set, int left)
         {
             area = row.removeFromLeft (row.getWidth() * set.size() / left);
@@ -787,10 +788,10 @@ public:
         group (first, lifeArea, life, 21);
         group (first, nicheArea, niche, 6);
         group (first, aroundArea, around, 4);
-        group (second, grainArea, grain, 18);
-        group (second, voiceArea, voice, 13);
-        group (second, touchArea, touch, 9);
-        group (second, skyArea, sky, 4);
+        group (second, grainArea, grain, 19);
+        group (second, voiceArea, voice, 14);
+        group (second, touchArea, touch, 10);
+        group (second, skyArea, sky, 5);
         group (second, youArea, you, 2);
         returns.setBounds (lifeArea.withHeight (title).removeFromRight (140));
         listenBox.setBounds (touchArea.withHeight (title).withTrimmedLeft (190).withWidth (120).reduced (0, 3));
@@ -847,6 +848,7 @@ private:
         p.remains = remains;
         p.solo = solo;
         p.world.weather = weather;
+        p.weatherSound = skySound;
         p.world.diet = diet;
         p.world.change = restless;
         p.decay = decay;
@@ -906,6 +908,8 @@ private:
         p.ground = ground;
         p.transform = transform;
         p.throat = throat;
+        p.gusts = engine.getElements().getGusts();
+        for (size_t i = 0; i < p.splashes.size(); ++i) { const auto& s = engine.getElements().getSplashes()[i]; p.splashes[i] = { s.x, s.y, (float) ((double) (engine.getElements().now() - s.at) / sampleRate) }; }
         for (int i = 0; i < World::numAgents; ++i) p.flockHz[(size_t) i] = engine.flockHz (i);
         p.ring = ring;
         p.pairs = pairs;
@@ -946,7 +950,7 @@ private:
     std::atomic<juce::uint32> worldNumber { 0 };
 
     std::atomic<float> timeSpeed, agents, food, hunger, predation, flocking, sync, digestion, taste, huntByEar;
-    std::atomic<float> grainMs, grainHz, irregular, shape, level, toPitch, toPosition, toOnsets, toLevel, genes, song, body, space, decay, remains, weather, restless, diet, transform, throat, duets, stages, fuse, ground, memory, yourEar, hearYou;
+    std::atomic<float> grainMs, grainHz, irregular, shape, level, toPitch, toPosition, toOnsets, toLevel, genes, song, body, space, decay, remains, weather, restless, skySound, diet, transform, throat, duets, stages, fuse, ground, memory, yourEar, hearYou;
     std::atomic<int> youIn { -1 };               // the species you play in, or -1
     std::atomic<float> youX { 0 }, youY { 0 }, inputLevel { 0 };
     bool inputOpen = false;
@@ -1205,12 +1209,37 @@ private:
 
         const int lineOwner = who;
         for (int i = 0; i < World::numAgents; ++i) if (c.view.picture.alive (i) && c.view.picture.world.agents[(size_t) i].generation >= c.view.picture.world.agents[(size_t) who].generation) who = i;
-        for (int tab = 0; tab < 5; ++tab) // the fourth: you, the last: lineage
+        for (int tab = 0; tab < 6; ++tab) // the fourth: you, then lineage, then a storm
         {
             if (tab == 1) c.choose (who);
             if (tab == 3 && aliveNow) c.choose (c.view.picture.world.you);
             if (tab == 4) c.choose (lineOwner);
-            c.showTab (tab == 3 ? 1 : tab == 4 ? 3 : tab);
+            c.showTab (tab == 3 ? 1 : tab == 4 ? 3 : tab == 5 ? 0 : tab);
+            if (tab == 5) // rain on one side, wind on the other: stop when both can be seen
+            {
+                c.weather = 1.0f;
+                auto& engine = c.playing->engine;
+                bool gust = false, drop = false;
+                for (int i = 0; i < 600 && ! (gust && drop && i > 60); ++i)
+                {
+                    auto& fronts = engine.getWorld().weather.fronts;
+                    fronts = {};
+                    for (int k = 0; k < 2; ++k)
+                    {
+                        auto& f = fronts[(size_t) k];
+                        f.kind = k == 0 ? swarmscape::Weather::rain : swarmscape::Weather::wind;
+                        f.x = k == 0 ? -0.35f : 0.35f;
+                        f.vx = 0.05f;
+                        f.age = 0.5f;
+                    }
+                    c.getNextAudioBlock (juce::AudioSourceChannelInfo (buffer));
+                    c.refresh();
+                    gust = drop = false;
+                    for (const auto& g : c.view.picture.gusts) gust = gust || (g.power > 0.4f && std::abs (g.x) < 0.7f);
+                    for (const auto& s : c.view.picture.splashes) drop = drop || s.age < 0.1f;
+                }
+                std::printf ("storm: %s\n", gust && drop ? "ok" : "FAIL");
+            }
             c.refresh();
             const auto picture = file.getSiblingFile (file.getFileNameWithoutExtension() + juce::String (tab) + ".png");
             picture.deleteFile();

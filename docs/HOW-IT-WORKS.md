@@ -7,7 +7,7 @@
 15. [Patches, moments, files](#15-patches-moments-files) · 16. [Threads](#16-threads) · 17. [Tests](#17-tests) · 18. [Limits](#18-known-limits) · 19. [Ideas](#19-ideas-not-built) ·
 20. [The ground remembers](#20-the-ground-remembers) · 21. [You as a creature](#21-you-as-a-creature) ·
 22. [Lineage](#22-lineage) · 23. [Stomachs](#23-stomachs) · 24. [Throats](#24-throats) · 25. [Speakers](#25-speakers) ·
-26. [Duets](#26-duets) · 27. [Fused flocks](#27-fused-flocks) · 28. [Growing up](#28-growing-up)
+26. [Duets](#26-duets) · 27. [Fused flocks](#27-fused-flocks) · 28. [Growing up](#28-growing-up) · 29. [Rain and wind](#29-rain-and-wind)
 
 ## 1. In one minute
 
@@ -164,7 +164,7 @@ Uneaten, it goes after 120 days. Remains are sounds like any other, so they are 
 
 ## 11. Weather
 
-`core/agents/Weather.h`. Up to four fronts drift across; each comes up and dies down. The weather makes no sound itself.
+`core/agents/Weather.h`. Up to four fronts drift across; each comes up and dies down. Rain and wind can be heard: section 29. Cold and fog make no sound themselves.
 
 | | Effect on those inside | Likely in |
 |---|---|---|
@@ -212,6 +212,7 @@ a moment (`fromRoom`). A **recording** you make does contain them, as agents sin
 | listening to; > Pitch, > Position, > Onsets, > Level | who modulates whom, and how deeply |
 | Genes | from everyone feeling the modulation alike to each as its genes say |
 | Weather, Change | section 11 |
+| Its sound | how loud rain and wind are: section 29 |
 
 Double-click a knob to put it back.
 
@@ -231,7 +232,7 @@ Double-click a knob to put it back.
 ## 15. Patches, moments, files
 
 - A **patch** is the knobs, without Level, Your ear and Hear you, which belong to you and your room. It loads into the living world and can glide there over 0, 2, 8 or 30 s; a knob you hold leaves the
-  glide. `*` means changed. Fifteen starters are built in. They were chosen by reasoning, not by ear. Yours are in `~/Music/Swarmscape/Patches/*.swarmpatch`.
+  glide. `*` means changed. Sixteen starters are built in. They were chosen by reasoning, not by ear. Yours are in `~/Music/Swarmscape/Patches/*.swarmpatch`.
 - A **moment** is the knobs and the exact world: agents (not you), genes, songs, weather, the ground, random state, the folder of sounds, and the audio of remains and mouthfuls in use.
   `~/Music/Swarmscape/*.swarmscape`, usually a few MB. If the folder of sounds has changed, you get the knobs and a new world. Old
   `.auspex` moments open too; knobs they don't know are set so that they sound as they did.
@@ -265,6 +266,7 @@ All are readable JSON, except the audio inside.
 | stomach | stretching, folding, shattering, and that voices thin out less with them |
 | throat | pulses, purity, exact starts, borrowed rhythm, CPU, and six worlds with and without |
 | ring | four and eight speakers: placing, loudness, no jumps, the same world as in stereo, CPU |
+| elements | drops between samples, drizzle and downpour, struck bodies, gusts that move and tear, silence at 0 |
 | company | pairs taking turns, children of two, fused tones, larvae and cocoons, replay |
 | life | weather, remains, **feeding on voices**, solo, family records, replay |
 
@@ -452,3 +454,27 @@ Newcomers (a new world, or a species that returns) arrive grown.
 - **Larva**: only clicks, one at a time, made of grains a twelfth as long. Slower, quieter, no throat, no young.
 - **Cocoon**: keeps still, eats nothing, needs little. It hums one frozen moment of its sound, in long overlapping grains, which dissolves into what it last ate.
 - **Adult**: comes out with that voice, a throat if it has one, and calls at once.
+
+## 29. Rain and wind
+
+`core/sound/Elements.h`; `land` and the gust part of `render` in `core/WorldEngine.h`
+
+Synthesized: no recordings. *Its sound* sets how loud both are and how hard they act on voices (fully from 0.5 up). At 0 the weather is as silent as it used to be.
+
+**Rain** is single drops. The time between them is random and ends anywhere between two samples; each starts at that exact fraction.
+- About 7 a second at 0.03, 320 at 0.3, 2500 at 1, for each front, times how strongly the weather is felt (*Weather* times the front's strength).
+- Each falls somewhere inside the front and sounds from there, on two speakers or eight. A few are big, most are small.
+- Just over half are splashes at 3 to 10 kHz. Most others are ticks around **the band that rain fills for the agents** (section 11), so what they sing around is
+  what you hear. One in ten closes over a bubble whose pitch rises: *plink*.
+- In a downpour a hiss comes in behind the near drops. At most 96 drops ring at once.
+- **A drop that lands within 0.07 of an agent rings its body** at its own three resonances. That is part of its voice from then on: neighbours are bent by it, hunters
+  bite it out, and it passes round the ring. The *Body ring* gene sets how long it rings.
+
+**Wind** is up to four gusts. Each comes in on the side the wind blows from and crosses the whole map in about 2 to 8 seconds, so you hear it pass.
+- It is filtered noise: a low rush and a narrower whistle, both rising as it blows harder. It never blows evenly.
+- **It tears the voices it passes**: pitch up to about an octave, grain timing up to two octaves and loudness flutter together, about 14 times a second and computed every sample.
+
+The agents hear rain and wind along with everything else, so *Find a gap* and *Give way* react to them. They have random numbers of their own: with the knob at 0 a world goes exactly as it
+did before they existed. While one agent is heard alone the weather is silent, but still acts on it.
+
+On the map, small rings are drops that have just fallen (in heavy rain only some of them) and pale moving lights are gusts.

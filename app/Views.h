@@ -159,6 +159,21 @@ public:
                 if (open.toFloat().contains (at)) g.drawText (swarmscape::Weather::name (f.kind), juce::Rectangle<float> (60, 16).withCentre (at), juce::Justification::centred);
             }
 
+        // What you hear of it: gusts on their way across, and the drops that have just fallen.
+        for (const auto& gust : picture.gusts)
+            if (gust.power > 0.01f)
+            {
+                g.setOpacity (juce::jmin (1.0f, 0.25f + gust.power));
+                g.drawImage (sky[swarmscape::Weather::wind], circle (place ({ gust.x, gust.y, 0 }), 0.42f * scale()));
+            }
+        for (const auto& s : picture.splashes)
+            if (s.age < 0.5f)
+            {
+                const float left = 1.0f - 2.0f * s.age;
+                g.setColour (juce::Colour (0xff9cc4f0).withAlpha (0.6f * left * left));
+                g.drawEllipse (circle (place ({ s.x, s.y, 0 }), 2.0f + 11.0f * (1.0f - left)), 1.2f);
+            }
+
         // Calls spread like rings on water.
         for (size_t i = 0; i < ripples.size(); ++i)
             if (const auto& r = ripples[i]; r.age < 1.0f)
