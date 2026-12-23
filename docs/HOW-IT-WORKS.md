@@ -279,6 +279,21 @@ All are readable JSON, except the audio inside.
 
 MIDI and knob automation; speakers above you, or in other shapes; ESP32-S3 speakers that each carry a part of the world; the May-Leonard equations as climate (parked).
 
+**Spectral stomachs.** Mouthfuls are processed on the Gatherer thread before anyone sings them, so FFT work fits there without touching the
+sub-sample timing of live voices. As genes, like stretch, fold and shatter:
+
+- *Cross-breeding*: the eater's spectral envelope filled with the prey's fine detail.
+- *Partial eating*: the strongest partials are bitten out, and the prey keeps the hollowed rest.
+- *Tone and noise*: one sound split into two kinds of food.
+- *Freeze and blur*: partials smeared through time, smoother than Stretch.
+- *Inharmonic warping*: partials pushed apart or together, towards bells and metal.
+
+**Spectral ecology.** *Camouflage*: prey shape their spectrum like the background, and ears evolve to find them. *Consonance*: agents whose partials fit drift
+together, so harmony can emerge. *Fossils*: the ground keeps whole spectra instead of three resonances. *Swarm as spectrum*: each agent is one partial of its flock.
+
+**Others.** Mimics and parasites; symbiosis between species; nests built from collected sounds; slow arcs that give a world a shape over an hour; a catcher that saves
+rare moments; breeding by ear, where marked voices have more young; OSC out to other instruments.
+
 ## 20. The ground remembers
 
 `core/agents/Ground.h`

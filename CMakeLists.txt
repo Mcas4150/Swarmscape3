@@ -23,7 +23,7 @@ function(swarmscape_app target name id source)
     PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
 endfunction()
 
-swarmscape_app(Swarmscape "Swarmscape" "info.mikecassidy.swarmscape" app/Main.cpp MICROPHONE_PERMISSION_ENABLED TRUE
+swarmscape_app(Swarmscape "Swarmscape" "info.mikecassidy.swarmscape" app/Main.cpp ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/app/icon/icon.png" MICROPHONE_PERMISSION_ENABLED TRUE
   MICROPHONE_PERMISSION_TEXT "Swarmscape turns sounds from the room into food for its creatures while Listen is on.")
 
 # The two-equation instrument from step 1. Only built when asked for: cmake --build build --target MayLeonard
