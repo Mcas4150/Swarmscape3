@@ -55,6 +55,12 @@ private:
     std::vector<Caught> caught;
 };
 
+// The recordings that come with the app. Settings and moments call them by this name: their path differs on every computer.
+inline const juce::String starterName { "starter:Normals" };
+inline juce::File starterSounds() { return juce::File::getSpecialLocation (juce::File::currentApplicationFile).getChildFile ("Contents/Resources/Normals"); }
+inline juce::String soundsToText (const juce::File& f) { return f != juce::File() && f == starterSounds() ? starterName : f.getFullPathName(); }
+inline juce::File soundsFromText (const juce::String& t) { return t == starterName ? starterSounds() : t.isEmpty() ? juce::File() : juce::File (t); }
+
 // Reads every recording in a folder (or one file) and builds a habitat from it. Slow: not for the audio or message thread.
 // Null if there was nothing usable. Only ever reads the files.
 inline std::unique_ptr<Habitat> loadHabitat (const juce::File& source, juce::uint32 seed)

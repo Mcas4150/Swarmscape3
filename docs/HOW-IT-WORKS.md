@@ -34,6 +34,9 @@ Everything heard is agents, plus the room they sing in. Everything an agent does
 
 ## 3. Sounds and the map
 
+The app starts with the 18 recordings in `sounds/Normals`, which the build copies into the app (`starterSounds` in `app/Habitat.h`). After that it opens the last folder you
+loaded, or these again if that folder is gone. Moments made with them say `starter:Normals` instead of a path, so they open on another computer too.
+
 `core/sound/Corpus.h`, `Timbre.h`, `SoundBank.h`
 
 A folder of recordings (up to 10 minutes each, 30 in all, mixed to mono at 48 kHz) is cut at silences and sudden changes into up to 256 calls. No

@@ -25,6 +25,10 @@ endfunction()
 
 swarmscape_app(Swarmscape "Swarmscape" "info.mikecassidy.swarmscape" app/Main.cpp ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/app/icon/icon.png" MICROPHONE_PERMISSION_ENABLED TRUE
   MICROPHONE_PERMISSION_TEXT "Swarmscape turns sounds from the room into food for its creatures while Listen is on.")
+# The recordings it starts with travel inside the app. FLAC, so nothing is lost.
+file(GLOB starter_sounds CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/sounds/Normals/*.flac")
+target_sources(Swarmscape PRIVATE ${starter_sounds})
+set_source_files_properties(${starter_sounds} PROPERTIES HEADER_FILE_ONLY TRUE MACOSX_PACKAGE_LOCATION "Resources/Normals")
 
 # The two-equation instrument from step 1. Only built when asked for: cmake --build build --target MayLeonard
 swarmscape_app(MayLeonard "May-Leonard" "info.mikecassidy.swarmscape.mayleonard" app/MayLeonardMain.cpp)

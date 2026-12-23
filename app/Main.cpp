@@ -118,7 +118,7 @@ public:
         loadButton.setTooltip ("Build a new world from a folder of recordings. You can also drop a folder or a sound file on the window.");
         loadButton.onClick = [this]
         {
-            chooser = std::make_unique<juce::FileChooser> ("Choose a folder of recordings", lastFolder());
+            chooser = std::make_unique<juce::FileChooser> ("Choose a folder of recordings", lastFolder() == starterSounds() ? juce::File::getSpecialLocation (juce::File::userMusicDirectory) : lastFolder());
             chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories | juce::FileBrowserComponent::canSelectFiles,
                                   [this] (const juce::FileChooser& c) { if (c.getResult().exists()) load (c.getResult()); });
         };
@@ -184,7 +184,7 @@ public:
         }
         if (source != juce::File())
         {
-            settings().setValue ("folder", source.getFullPathName());
+            settings().setValue ("folder", soundsToText (source));
             settings().saveIfNeeded();
         }
         made->engine.prepare (sampleRate);
@@ -332,7 +332,7 @@ public:
 
         p.world = view.picture.world;
         if (view.picture.habitat == nullptr) return p;
-        p.sounds = view.picture.habitat->source.getFullPathName();
+        p.sounds = soundsToText (view.picture.habitat->source);
         p.soundCount = (int) view.picture.habitat->bank->units.size();
         // What the dead left and what agents bit out of each other belongs to the moment too, unless it holds something from the room.
         for (int id = SoundSet::firstRemains; id < SoundSet::maxSounds; ++id)
@@ -381,7 +381,7 @@ public:
         if (! p || ! p->hasWorld) { say ("Not a saved moment: " + file.getFileName()); return; }
         choose (-1);
 
-        const juce::File source = p->sounds.isEmpty() ? juce::File() : juce::File (p->sounds);
+        const juce::File source = soundsFromText (p->sounds);
         if (view.picture.habitat != nullptr && source == current->source)
             loaded ({}, std::make_shared<Habitat> (current->bank, nextSeed(), current->description, source), p);
         else if (p->sounds.isEmpty())
@@ -549,7 +549,8 @@ public:
     static juce::File lastFolder()
     {
         const auto path = settings().getValue ("folder", oldFolder());
-        return path.isEmpty() ? juce::File::getSpecialLocation (juce::File::userMusicDirectory) : juce::File (path);
+        const auto folder = soundsFromText (path);
+        return folder.exists() ? folder : starterSounds(); // the first time, or when the folder has gone
     }
 
     bool isInterestedInFileDrag (const juce::StringArray& files) override { return files.size() == 1; }
@@ -1011,10 +1012,10 @@ public:
             quit();
             return;
         }
-        // A folder given on the command line, or else the last one used.
+        // A folder given on the command line, or else the last one used, or else the recordings that come with the app.
         const auto folder = args.size() == 1 ? juce::File (args[0]) : MainComponent::lastFolder();
         window = std::make_unique<Window>();
-        if (folder.exists() && folder != juce::File::getSpecialLocation (juce::File::userMusicDirectory)) dynamic_cast<MainComponent*> (window->getContentComponent())->load (folder);
+        if (folder.exists()) dynamic_cast<MainComponent*> (window->getContentComponent())->load (folder);
     }
 
     void shutdown() override
@@ -1060,6 +1061,9 @@ private:
                                                          && std::abs (a.health - b.health) < 1.0e-4f && a.mate == b.mate && a.grown == b.grown && a.flock == b.flock && std::abs (a.cue - b.cue) < 1.0e-4f && a.song.distanceTo (b.song) < 1.0e-4f && a.note == b.note && std::abs (a.dna[Agent::feelsLevel] - b.dna[Agent::feelsLevel]) < 1.0e-6f));
         }
         std::printf ("preset round trip: %s\n", same ? "ok" : "FAIL");
+
+        const auto starter = loadHabitat (starterSounds(), 2);
+        std::printf ("starter sounds: %s, %s\n", starter != nullptr && soundsFromText (soundsToText (starterSounds())) == starterSounds() ? "ok" : "FAIL", starter != nullptr ? starter->description.toRawUTF8() : "none");
 
         const auto wav = file.withFileExtension ("wav");
         wav.deleteFile();
