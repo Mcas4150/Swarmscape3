@@ -179,6 +179,36 @@ public:
             }
         }
 
+        struct Pitch { juce::Point<float> at; float firm; int hz; };
+        std::vector<Pitch> pitches; // written on top of everything
+        // Flocks that sing as one: a soft light over all of them, with the pitch of their common pulse.
+        for (size_t f = 0; f < agents.size(); ++f)
+        {
+            juce::Point<float> centre;
+            float sum = 0, firm = 0, wide = 0;
+            const size_t start = f / World::perSpecies * World::perSpecies;
+            for (size_t i = start; i < start + World::perSpecies; ++i) if (agents[i].alive && agents[i].flock == (int) f) { centre += place (agents[i].position); firm += agents[i].fused; sum += 1; }
+            if (sum < 4 || firm < 0.1f * sum) continue;
+            centre /= sum;
+            firm /= sum;
+            for (size_t i = start; i < start + World::perSpecies; ++i) if (agents[i].alive && agents[i].flock == (int) f) wide = juce::jmax (wide, centre.getDistanceFrom (place (agents[i].position)));
+            g.setOpacity (0.55f * firm);
+            g.drawImage (glow[f / World::perSpecies], circle (centre, 1.5f * wide + 30.0f));
+            if (picture.flockHz[f] > 0) pitches.push_back ({ centre.translated (0, -wide - 22.0f), firm, juce::roundToInt (picture.flockHz[f]) });
+        }
+
+        // Pairs: a curved thread between them, bright while one of them sings.
+        for (size_t i = 0; i < agents.size(); ++i)
+            if (const auto& a = agents[i]; a.alive && a.mate > (int) i && agents[(size_t) a.mate].alive)
+            {
+                const auto from = place (a.position), to = place (agents[(size_t) a.mate].position), across = to - from;
+                juce::Path thread;
+                thread.startNewSubPath (from);
+                thread.quadraticTo ((from + to) * 0.5f + juce::Point<float> (-across.y, across.x) * 0.25f, to);
+                g.setColour (look::species[i / World::perSpecies].brighter (0.5f).withAlpha (0.25f + 0.55f * juce::jmin (1.0f, picture.voices[i].loudness + picture.voices[(size_t) a.mate].loudness)));
+                g.strokePath (thread, juce::PathStrokeType (1.6f));
+            }
+
         // Who is feeding on whose voice: a stream in the eater's colour, running towards it.
         for (size_t i = 0; i < agents.size(); ++i)
             if (const auto& a = agents[i]; a.alive && a.feedingOn >= 0)
@@ -204,7 +234,7 @@ public:
             const auto species = look::species[i / World::perSpecies];
             const auto at = place (a.position);
             const float near = 1.0f + 0.35f * a.position.z;
-            const float radius = near * (3.0f + 6.0f * juce::jlimit (0.0f, 1.3f, a.health / World::fullHealth));
+            const float radius = (a.stage == Agent::larva ? 0.5f : 1.0f) * near * (3.0f + 6.0f * juce::jlimit (0.0f, 1.3f, a.health / World::fullHealth));
             const float strength = (1.0f - 0.5f * juce::jmin (1.0f, a.age / a.lifespan)) * juce::jlimit (0.5f, 1.0f, 0.75f + 0.3f * a.position.z);
 
             const float loud = juce::jlimit (0.0f, 1.0f, picture.voices[i].loudness);
@@ -220,8 +250,14 @@ public:
                 g.setColour ((meal == nullptr ? from : from.interpolatedWith (look::species[(size_t) meal->pool], a.digestion)).withAlpha (strength));
                 g.fillEllipse (circle (at, radius * 0.6f));
             }
+            if (a.stage == Agent::cocoon) // closed, and opening as its time comes
+            {
+                g.setColour (species.withAlpha (0.55f * strength));
+                g.fillEllipse (juce::Rectangle<float> (1.3f * radius, 2.4f * radius).withCentre (at));
+            }
             g.setColour (species.withAlpha (strength));
-            g.drawEllipse (circle (at, radius), 1.6f);
+            if (a.stage == Agent::cocoon) g.drawEllipse (juce::Rectangle<float> (1.3f * radius, 2.4f * radius).withCentre (at), 1.0f + 1.5f * a.within);
+            else g.drawEllipse (circle (at, radius), 1.6f);
             if (a.you)
             {
                 g.setColour (look::text);
@@ -240,6 +276,15 @@ public:
                 g.setFont (SwarmLook::font (13.0f, true));
                 g.drawText (picture.nameOf (chosen), juce::Rectangle<float> (120, 16).withCentre (at.translated (0, -radius - 17.0f)), juce::Justification::centred);
             }
+        }
+        g.setFont (SwarmLook::font (13.0f, true));
+        for (const auto& p : pitches)
+        {
+            const auto box = juce::Rectangle<float> (56, 18).withCentre (p.at);
+            g.setColour (look::background.withAlpha (0.6f * juce::jmin (1.0f, 2.0f * p.firm)));
+            g.fillRoundedRectangle (box, 9);
+            g.setColour (look::text.withAlpha (juce::jmin (1.0f, 0.3f + p.firm)));
+            g.drawText (juce::String (p.hz) + " Hz", box, juce::Justification::centred);
         }
         if (backdrop)
         {

@@ -21,9 +21,11 @@ public:
         add (life, "predation", "Predation", 0.0, 3.0, 1.0, 1.0, "How hard the species hunt each other, and how fast they feed on each other's voices.", predation);
         add (life, "flocking", "Flocking", 0.0, 3.0, 1.0, 1.0, "Cohesion, alignment and separation together.", flocking);
         add (life, "sync", "Sync", 0.0, 4.0, 1.0, 1.0, "Fireflies: how strongly neighbours of a species pull their calls together.", sync);
+        add (life, "stages", "Stages", 0.0, 1.0, 0.5, 0.5, "How long the young take to grow up. A larva only clicks; in its cocoon it hums one frozen moment while its voice dissolves into what it last ate; then it sings. 0: born grown.", stages);
         add (life, "digestion", "Digestion", 0.0, 1.0, 0.35, 0.35, "How much of an agent's voice one meal replaces. 0: it keeps the sound it was born with.", digestion);
 
         add (life, "transform", "Transform", 0.0, 1.0, 0.6, 0.5, "How strongly agents change what they bite off before they sing it. Each stretches, folds or shatters as its genes say, so ways of digesting evolve. 0: they only filter it.", transform);
+        add (life, "duets", "Duets", 0.0, 1.0, 0.5, 0.5, "How readily two of a kind pair up. They sing in turns, and their children mix the genes of both. One that is left goes on leaving room for the other for a while.", duets);
         add (life, "taste", "Taste", 0.0, 1.0, 0.7, 0.5, "0: every sound feeds alike. Up: agents born picky seek the timbres they like and thrive on them; children inherit the taste.", taste);
         add (life, "huntByEar", "Hunt by ear", 0.0, 1.0, 0.5, 0.5, "0: hunters see. 1: they find mostly those who call, but the silent hardly breed.", huntByEar);
 
@@ -41,6 +43,7 @@ public:
 
         add (voice, "song", "Song", 0.0, 1.0, 0.8, 0.5, "0: single calls. Up: whole phrases. Children inherit them, neighbours learn from each other with small mistakes, and groups drift into dialects.", song);
         add (voice, "throat", "Throat", 0.0, 1.0, 0.6, 0.5, "How much agents sing with throats of their own, from frog-like to bird-like, instead of only replaying what they ate. Who has one, and what kind, is inherited. What they ate moves it. It costs them energy.", throat);
+        add (voice, "fuse", "Fuse", 0.0, 1.0, 0.4, 0.5, "How readily a tight flock sings as one: its grains fall on one common pulse, which is heard as a pitch. Each comes in fractions of a sample early or late by where it is, so the shape of the flock is the colour of the tone.", fuse);
         add (voice, "body", "Body", 0.0, 1.0, 0.5, 0.5, "Each agent sings through three resonances of its own, like a throat or a shell. Size, shape and ring are inherited, so families keep a voice.", body);
 
         add (around, "space", "Space", 0.0, 1.0, 0.3, 0.5, "How much of the place is heard. Far agents are duller and send more into it. The agents hear it too.", space);
@@ -350,7 +353,7 @@ public:
         gliding.clear();
         patches.current = -1;
         // Moments from before these knobs should still sound as they did.
-        for (const auto& [id, value] : { std::pair { "agents", 48.0 }, { "song", 0.0 }, { "body", 0.0 }, { "space", 0.0 }, { "weather", 0.0 }, { "remains", 0.0 }, { "diet", 0.0 }, { "ground", 0.0 }, { "transform", 0.0 }, { "throat", 0.0 } }) knobs[id]->setValue (value);
+        for (const auto& [id, value] : { std::pair { "agents", 48.0 }, { "song", 0.0 }, { "body", 0.0 }, { "space", 0.0 }, { "weather", 0.0 }, { "remains", 0.0 }, { "diet", 0.0 }, { "ground", 0.0 }, { "transform", 0.0 }, { "throat", 0.0 }, { "duets", 0.0 }, { "stages", 0.0 }, { "fuse", 0.0 } }) knobs[id]->setValue (value);
         for (const auto& [id, value] : p.knobs)
             if (const auto knob = knobs.find (id); knob != knobs.end()) knob->second->setValue (value);
         applySwitches (p);
@@ -773,18 +776,18 @@ public:
         r.removeFromBottom (gap);
         const auto fill = [] (juce::Rectangle<int> area, juce::OwnedArray<Knob>& row) { layout (area.withTrimmedTop (title).reduced (6, 0).withTrimmedBottom (6), row); };
 
-        // Every knob gets the same width: nineteen in the first row, seventeen in the second.
+        // Every knob gets the same width: twenty-one in the first row, eighteen in the second.
         const auto group = [&] (juce::Rectangle<int>& row, juce::Rectangle<int>& area, juce::OwnedArray<Knob>& set, int left)
         {
             area = row.removeFromLeft (row.getWidth() * set.size() / left);
             if (left > set.size()) area.removeFromRight (gap);
             fill (area, set);
         };
-        group (first, lifeArea, life, 19);
+        group (first, lifeArea, life, 21);
         group (first, nicheArea, niche, 6);
         group (first, aroundArea, around, 4);
-        group (second, grainArea, grain, 17);
-        group (second, voiceArea, voice, 12);
+        group (second, grainArea, grain, 18);
+        group (second, voiceArea, voice, 13);
         group (second, touchArea, touch, 9);
         group (second, skyArea, sky, 4);
         group (second, youArea, you, 2);
@@ -835,6 +838,9 @@ private:
         p.world.speciesReturn = speciesReturn;
         p.world.song = song;
         p.world.throat = throat;
+        p.world.duets = duets;
+        p.world.stages = stages;
+        p.world.fuse = fuse;
         p.body = body;
         p.space = space;
         p.remains = remains;
@@ -899,6 +905,7 @@ private:
         p.ground = ground;
         p.transform = transform;
         p.throat = throat;
+        for (int i = 0; i < World::numAgents; ++i) p.flockHz[(size_t) i] = engine.flockHz (i);
         p.ring = ring;
         p.pairs = pairs;
         p.speakers = speakerLevels;
@@ -938,7 +945,7 @@ private:
     std::atomic<juce::uint32> worldNumber { 0 };
 
     std::atomic<float> timeSpeed, agents, food, hunger, predation, flocking, sync, digestion, taste, huntByEar;
-    std::atomic<float> grainMs, grainHz, irregular, shape, level, toPitch, toPosition, toOnsets, toLevel, genes, song, body, space, decay, remains, weather, restless, diet, transform, throat, ground, memory, yourEar, hearYou;
+    std::atomic<float> grainMs, grainHz, irregular, shape, level, toPitch, toPosition, toOnsets, toLevel, genes, song, body, space, decay, remains, weather, restless, diet, transform, throat, duets, stages, fuse, ground, memory, yourEar, hearYou;
     std::atomic<int> youIn { -1 };               // the species you play in, or -1
     std::atomic<float> youX { 0 }, youY { 0 }, inputLevel { 0 };
     bool inputOpen = false;
@@ -1050,7 +1057,7 @@ private:
         {
             const auto &a = saved.world.agents[i], &b = back->world.agents[i];
             same = a.alive == b.alive && (! a.alive || (a.sound == b.sound && a.meal == b.meal && std::abs (a.position.x - b.position.x) < 1.0e-6f
-                                                         && std::abs (a.health - b.health) < 1.0e-4f && a.song.distanceTo (b.song) < 1.0e-4f && a.note == b.note && std::abs (a.dna[Agent::feelsLevel] - b.dna[Agent::feelsLevel]) < 1.0e-6f));
+                                                         && std::abs (a.health - b.health) < 1.0e-4f && a.mate == b.mate && a.grown == b.grown && a.flock == b.flock && std::abs (a.cue - b.cue) < 1.0e-4f && a.song.distanceTo (b.song) < 1.0e-4f && a.note == b.note && std::abs (a.dna[Agent::feelsLevel] - b.dna[Agent::feelsLevel]) < 1.0e-6f));
         }
         std::printf ("preset round trip: %s\n", same ? "ok" : "FAIL");
 

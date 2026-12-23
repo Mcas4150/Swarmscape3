@@ -21,6 +21,7 @@ struct Picture
     std::array<float, swarmscape::Hearing::numBands> bands {};
     std::array<const swarmscape::SoundUnit*, SoundSet::maxLive> live {};
     juce::uint32 serial = 0;
+    std::array<float, World::numAgents> flockHz {}; // the pitch of a fused flock, by its lowest place, or 0
     int ring = 0;                                   // speakers around the listener, or 0 for stereo
     bool pairs = false;                             // how they are numbered
     swarmscape::Ring::Gains speakers {};            // how loud each one is

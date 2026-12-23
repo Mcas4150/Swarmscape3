@@ -31,9 +31,10 @@ struct Agent
 {
     enum Gene { speed, cohesion, separation, alignment, hunting, fleeing, foraging, pitch, calling, grainSize, grainRate,
                 listensTo, feelsPitch, feelsPosition, feelsOnsets, feelsLevel,
-                tasteX, tasteY, tasteZ, pickiness, bodySize, bodyShape, bodyRing, ear, earWidth, stretch, fold, shatter, throat, pulse, tension, second, numGenes }; // only ever add at the end: presets store them in this order
+                tasteX, tasteY, tasteZ, pickiness, bodySize, bodyShape, bodyRing, ear, earWidth, stretch, fold, shatter, throat, pulse, tension, second, youth, numGenes }; // only ever add at the end: presets store them in this order
     enum Doing { wandering, flocking, hunting_, searching, fleeing_, foraging_ }; // its strongest urge
     enum Fate { living, starved, hunted, oldAge };
+    enum Stage { larva, cocoon, adult };
     enum Relation { nearest, kin, prey, predator, numRelations };
 
     bool alive = false;
@@ -69,6 +70,24 @@ struct Agent
 
     float eagerness = 1;   // how fast its genes make it call
     Vec3 goal;             // the velocity it wants, decided each time it looks around
+
+    // Growing up. A larva only clicks. In its cocoon it hums one frozen moment, while its voice dissolves into what it ate last.
+    Stage stage = adult;
+    float within = 1;      // how far through that stage, 0..1
+    bool grown = false;    // it has left its cocoon, or never needed one
+
+    // Two that sing in turns. One leads; the other answers when it has finished.
+    int mate = -1, mateId = 0, otherParent = 0; // a place, and two numbers
+    bool leads = false;
+    float cue = -1;        // seconds until it begins, or -1: it waits for the other
+    float widowed = 0;     // days it will still leave room for one that has died
+    float gap = 0;         // how long the other's last phrase took
+
+    // The flock it is fused with: the lowest place in it (-1: none), how many they are, how firmly, and how far from the common pulse it sings, in periods.
+    int flock = -1, flockSize = 0;
+    float fused = 0, lag = 0;
+
+    bool single() const { return mate < 0 && widowed <= 0; }
 
     float noise = 0;       // how loud it is right now, to a hunter's ear
     float courtship = 0;   // how much its kin have heard of it lately
@@ -115,6 +134,9 @@ struct WorldParams
     float youX = 0, youY = 0; // where you want to be
     float youEar = 0.5f;      // where you feed: 0 low, 1 high
     float throat = 0.0f;      // how much of their voices agents make themselves. Costs those who do energy
+    float duets = 0.0f;       // how readily agents pair up, sing in turns, and mix their genes
+    float stages = 0.0f;      // how long agents are larvae and cocoons. 0: they are born grown
+    float fuse = 0.0f;        // how readily tight flocks sing with one common pulse
     float song = 0.0f;        // 0: single calls. 1: whole phrases
     bool speciesReturn = true; // an extinct species comes back after 30 days
 };
@@ -191,6 +213,7 @@ public:
         if (p.weather > 0.0f) weather.tick (tickSeconds, p.change, yearPhase(), rng);
         for (size_t i = 0; i < agents.size(); ++i) agentsAt.set (i, agents[i].alive ? agents[i].position : nowhere);
         for (int s = 0; s < numSpecies; ++s) crowdOf[(size_t) s] = population (s);
+        if (ticks % 16 == 0) gather (p.fuse);
         for (int i = 0; i < numAgents; ++i)
             if (agents[(size_t) i].alive) live (i, p);
 
@@ -240,7 +263,10 @@ public:
             if (a.alive && a.song.count < 1) a.song = newSong (a.species);
             if (! sounds.exists (a.meal)) { a.meal = a.sound; a.digestion = 0; }
             if (! sounds.exists (foodTarget[(size_t) i])) foodTarget[(size_t) i] = -1;
+            if (a.flock >= 0 && a.flock / perSpecies != a.species) { a.flock = -1; a.fused = 0; }
         }
+        for (int i = 0; i < numAgents; ++i) // a pair must be a pair from both sides. One whose mate has just died finds out by itself
+            if (auto& a = agents[(size_t) i]; a.mate >= 0 && (a.mate >= numAgents || (isMate (a, a.mate) && agents[(size_t) a.mate].mate != i))) { a.mate = -1; a.cue = -1; }
     }
 
     // Puts a saved live sound back in its own place. Only for a world that isn't running yet, before restore().
@@ -408,7 +434,79 @@ private:
         for (int i = 0; i < count; ++i) birth (species, nullptr);
     }
 
-    void birth (int species, Agent* parent, float fresh = 0.2f)
+    bool isMate (const Agent& a, int other) const { const auto& b = agents[(size_t) other]; return b.alive && b.id == a.mateId && b.species == a.species; }
+
+    // Which agents of a kind are close enough to each other to sing as one, directly or through others.
+    void gather (float fuse)
+    {
+        for (auto& a : agents) { a.flock = -1; a.flockSize = 0; }
+        if (fuse <= 0.0f) return;
+        const float near = (0.16f + 0.4f * fuse) * sight;
+        for (int s = 0; s < numSpecies; ++s)
+        {
+            std::array<int, perSpecies> waiting;
+            const int start = s * perSpecies;
+            for (int i = start; i < start + perSpecies; ++i)
+            {
+                const auto free = [] (const Agent& a) { return a.alive && ! a.you && a.stage == Agent::adult && a.flock < 0; };
+                if (! free (agents[(size_t) i])) continue;
+                int count = 0;
+                Vec3 centre;
+                waiting[(size_t) count++] = i;
+                agents[(size_t) i].flock = i;
+                for (int k = 0; k < count; ++k)
+                {
+                    const auto here = agents[(size_t) waiting[(size_t) k]].position;
+                    centre += here;
+                    for (int j = i + 1; j < start + perSpecies; ++j)
+                        if (auto& b = agents[(size_t) j]; free (b))
+                            if (const auto d = b.position - here; d.x * d.x + d.y * d.y + d.z * d.z < near * near) { b.flock = i; waiting[(size_t) count++] = j; }
+                }
+                centre = centre * (1.0f / (float) count);
+                for (int k = 0; k < count; ++k)
+                {
+                    auto& a = agents[(size_t) waiting[(size_t) k]];
+                    const auto off = a.position - centre;
+                    a.flockSize = count;
+                    a.lag = std::clamp (0.3f * (off.x + 0.6f * off.y + 0.3f * off.z) / sight, -0.2f, 0.2f);
+                    if (count < 4) a.flock = -1;
+                }
+            }
+        }
+    }
+
+    // Larva, cocoon, adult.
+    void grow (Agent& a, float stages)
+    {
+        const auto before = a.stage;
+        a.stage = Agent::adult;
+        a.within = 1;
+        if (stages <= 0.0f || a.grown) return;
+        const float asLarva = stages * (8.0f + 16.0f * a.dna[Agent::youth]), asCocoon = stages * (4.0f + 6.0f * a.dna[Agent::youth]);
+        if (a.age < asLarva) { a.stage = Agent::larva; a.within = a.age / asLarva; }
+        else if (a.age < asLarva + asCocoon)
+        {
+            a.stage = Agent::cocoon;
+            a.within = (a.age - asLarva) / asCocoon;
+            a.note = -1;
+            a.hold = false;
+            a.phase = 0;
+            if (a.meal != a.sound) a.digestion = std::max (a.digestion, 0.999f * a.within);
+        }
+        else
+        {
+            a.grown = true;
+            if (before != Agent::cocoon) return;
+            if (a.meal != a.sound) { a.sound = a.meal; ++counters.conversions; }
+            a.digestion = 0;
+            a.phase = 1; // its first full call
+        }
+    }
+
+    // A block of genes comes from one parent or the other: a whole throat, a whole stomach.
+    static bool newBlock (size_t g) { return g == Agent::speed || g == Agent::pitch || g == Agent::listensTo || g == Agent::tasteX || g == Agent::bodySize || g == Agent::ear || g == Agent::stretch || g == Agent::throat || g == Agent::youth; }
+
+    void birth (int species, Agent* parent, float fresh = 0.2f, Agent* other = nullptr)
     {
         if (population (species) >= room) return;
         for (int i = 0; i < perSpecies; ++i)
@@ -426,23 +524,31 @@ private:
 
             if (parent != nullptr)
             {
+                const Agent* from = parent;
                 for (size_t g = 0; g < a.dna.size(); ++g)
-                    a.dna[g] = std::clamp (parent->dna[g] + rng.range (-0.1f, 0.1f), 0.0f, 1.0f);
+                {
+                    if (other != nullptr && newBlock (g)) from = rng.next() < 0.5f ? parent : other;
+                    a.dna[g] = std::clamp (from->dna[g] + rng.range (-0.1f, 0.1f), 0.0f, 1.0f);
+                }
                 a.position = parent->position + rng.inSphere() * 0.04f;
-                parent->health *= 0.5f;
+                const float given = other == nullptr ? 0.5f * parent->health : 0.35f * parent->health + 0.15f * other->health;
+                parent->health *= other == nullptr ? 0.5f : 0.65f;
+                if (other != nullptr) { other->health *= 0.85f; a.otherParent = other->id; ++other->children; }
                 a.parent = parent->id;
                 a.generation = parent->generation + 1;
                 ++parent->children;
-                a.health = parent->health;
+                a.health = given;
                 // Learned sounds are inherited; now and then a child draws a fresh one from the species' pool.
                 const int learned = rng.next() < parent->digestion ? parent->meal : parent->sound;
                 a.song = parent->song;
+                if (other != nullptr) for (size_t n = 1; n < a.song.notes.size(); n += 2) a.song.notes[n] = other->song.notes[n];
                 learn (a.song, parent->song, 0.0f); // so the child's differs a little
                 a.tune = parent->tune; // a dialect: where the parent learned to sing
                 a.sound = rng.next() < fresh ? randomSoundFrom (species) : learned;
             }
             else
             {
+                a.grown = true; // newcomers arrive as adults
                 for (auto& g : a.dna) g = rng.next();
                 a.song = newSong (species);
                 a.sound = randomSoundFrom (species);
@@ -642,12 +748,28 @@ private:
         else if (p.weather <= 0.0f) a.sky = {};
         if (looking) lookAround (index, preySpecies, predatorSpecies, a.you ? 0.0f : p.huntByEar, a.you ? 1.0f : p.diet);
         const auto& [centre, heading, apart, flee, pull, kin] = a.seen;
+        grow (a, p.stages);
 
         int prey = a.closest[Agent::prey];
         if (prey >= 0 && ! agents[(size_t) prey].alive) prey = a.closest[Agent::prey] = -1;
         const float nearestPrey = prey >= 0 ? (agents[(size_t) prey].position - a.position).length() : 2.0f;
 
         if (a.you) { play (index, prey, nearestPrey, p); return; }
+
+        // ---- Its mate ----
+        if (a.mate >= 0 && p.duets <= 0.0f) { a.mate = -1; a.cue = -1; }
+        if (a.mate >= 0 && ! isMate (a, a.mate)) { a.mate = -1; a.leads = true; a.cue = -1; a.widowed = 25.0f; } // it goes on leaving room for the other
+        if (a.mate < 0) a.widowed = p.duets <= 0.0f ? 0.0f : std::max (0.0f, a.widowed - tickSeconds);
+        if (looking && p.duets > 0.0f && a.stage == Agent::adult && a.single())
+            if (const int j = a.closest[Agent::kin]; j >= 0)
+                if (auto& b = agents[(size_t) j]; b.alive && ! b.you && b.stage == Agent::adult && b.single()
+                                                  && rng.next() < 0.6f * p.duets * (float) p.attention * tickSeconds * std::max (0.05f, 1.0f - a.song.distanceTo (b.song)))
+                {
+                    a.mate = j;           b.mate = index;
+                    a.mateId = b.id;      b.mateId = a.id;
+                    a.leads = true;       b.leads = false;
+                    a.cue = b.cue = -1;
+                }
 
         // Agents take turns looking for food (every sixteenth tick each, or when theirs is gone): it is the longest search in the world.
         int& nearestFood = foodTarget[(size_t) index];
@@ -668,7 +790,7 @@ private:
         // ---- Steering: each urge asks for a direction, the genes and knobs weigh them. ----
         if (looking)
         {
-            const float topSpeed = 0.16f * gene (Agent::speed) * (0.6f + 0.4f * std::min (1.0f, a.health / fullHealth)) * (1.0f - 0.5f * a.sky.cold);
+            const float topSpeed = 0.16f * gene (Agent::speed) * (0.6f + 0.4f * std::min (1.0f, a.health / fullHealth)) * (1.0f - 0.5f * a.sky.cold) * (a.stage == Agent::larva ? 0.6f : 1.0f);
             Vec3 urge = rng.inSphere() * 0.8f;
             if (kin > 0)
             {
@@ -691,6 +813,13 @@ private:
             if (nearestFood >= 0)
                 urge += (sounds[nearestFood].position - a.position).unit() * (1.6f * appetite * gene (Agent::foraging));
 
+            if (a.mate >= 0) // near enough to answer, far enough to be two voices
+            {
+                const auto to = agents[(size_t) a.mate].position - a.position;
+                const float d = to.length();
+                if (d > 0.8f * sight) urge += to.unit() * 1.2f; else if (d < 0.4f * sight) urge += to.unit() * -0.5f;
+            }
+
             const float out = a.position.length();
             if (out > 0.9f) urge += a.position * (-(out - 0.9f) * 40.0f);
             a.goal = urge.unit() * topSpeed + Vec3 { a.sky.windX, a.sky.windY, 0 } * 0.1f;
@@ -704,11 +833,13 @@ private:
             a.band = Hearing::bandOf (std::log2 (voice.pool == a.species && voice.generation == 0 ? voice.hz : sounds.bank.niche[(size_t) a.species]) + a.tune);
             a.eagerness = std::exp2 (2.0f * a.dna[Agent::calling] - 1.0f);
         }
+        if (a.stage == Agent::cocoon) a.goal = {};
         a.velocity += (a.goal - a.velocity) * (3.0f * tickSeconds);
         a.position += a.velocity * tickSeconds;
 
         // ---- Eating ----
-        if (nearestFood >= 0 && foodDistance < touch && a.health < 1.3f * fullHealth)
+        const bool eats = a.stage != Agent::cocoon;
+        if (eats && nearestFood >= 0 && foodDistance < touch && a.health < 1.3f * fullHealth)
         {
             ripe[(size_t) nearestFood] = false;
             --ripeNow;
@@ -727,9 +858,9 @@ private:
                 const float light = 0.5f * (float) room / (float) std::max (1, crowdOf[(size_t) a.species]) * bloomPerDay() / 1.85f;
                 a.health += p.diet * p.food * std::min (1.6f, light) * tickSeconds;
             }
-            feed (index, prey, nearestPrey, p.diet * p.predation);
+            if (eats) feed (index, prey, nearestPrey, p.diet * p.predation);
         }
-        if (p.diet < 1.0f && prey >= 0 && agents[(size_t) prey].alive && nearestPrey < touch && a.health < 1.3f * fullHealth)
+        if (eats && p.diet < 1.0f && prey >= 0 && agents[(size_t) prey].alive && nearestPrey < touch && a.health < 1.3f * fullHealth)
         {
             auto& b = agents[(size_t) prey];
             const float bite = std::min (b.health, 30.0f * (1.0f - p.diet) * p.predation * tickSeconds);
@@ -755,16 +886,28 @@ private:
         {
             a.sung = note;
             callAt[(size_t) index] = std::clamp (when, 0.0f, 1.0f);
-            a.noise = std::max (a.noise, p.song > 0 ? a.song.notes[(size_t) note].loud : 1.0f);
+            a.noise = std::max (a.noise, (p.song > 0 ? a.song.notes[(size_t) note].loud : 1.0f) * (a.stage == Agent::larva ? 0.5f : 1.0f));
             ground.add (a.position, a.band + Hearing::bandsPerOctave * std::min (1.0f, p.song) * a.song.notes[(size_t) note].pitch, a.noise);
         };
-        const int notes = 1 + (int) std::lround (std::min (1.0f, p.song) * (float) (a.song.count - 1));
+        const int notes = a.stage == Agent::larva ? 1 : 1 + (int) std::lround (std::min (1.0f, p.song) * (float) (a.song.count - 1));
+        const bool paired = a.stage == Agent::adult && ! a.single();
+        const auto pause = [&] { return rng.range (0.5f, 1.5f) / std::max (0.2f, rate); };
+        const auto ended = [&] (float after) // one of a pair has sung its phrase
+        {
+            float took = 0;
+            for (int n = 0; n < notes; ++n) took += a.song.beat * a.song.notes[(size_t) n].gap;
+            if (a.mate < 0) { a.cue = after + a.gap + pause(); return; }
+            auto& b = agents[(size_t) a.mate];
+            b.gap = took;
+            if (b.note < 0) b.cue = after + (a.leads ? a.song.beat : pause());
+        };
+        float begins = -1; // 0..1: a phrase begins in this tick
         if (a.note >= 0) // in the middle of a phrase the clock stands still
         {
             if (! a.hold) a.noteIn -= tickSeconds / (1.0f + a.sky.cold); // cold slows the song
             if (a.noteIn <= 0.0f && ! a.hold)
             {
-                if (a.note + 1 >= notes) a.note = -1;
+                if (a.note + 1 >= notes) { a.note = -1; if (paired) ended (std::max (0.0f, a.noteIn)); }
                 else
                 {
                     sing (++a.note, 1.0f + a.noteIn / tickSeconds);
@@ -772,26 +915,41 @@ private:
                 }
             }
         }
-        else a.phase += advance;
-        if (a.phase >= 1.0f)
+        else if (a.stage == Agent::cocoon) a.phase = 0;
+        else if (paired)
         {
-            a.phase -= 1.0f;
-            const float when = 1.0f - a.phase / advance;
+            if (a.cue >= 0.0f)
+            {
+                a.cue -= tickSeconds / (1.0f + a.sky.cold);
+                if (a.cue < 0.0f) { begins = std::clamp (1.0f + a.cue / tickSeconds, 0.0f, 1.0f); a.cue = -1; }
+            }
+            else if (a.leads && (a.mate < 0 || (agents[(size_t) a.mate].note < 0 && agents[(size_t) a.mate].cue < 0.0f))) a.cue = pause(); // somebody has to begin
+        }
+        else if ((a.phase += advance) >= 1.0f) { a.phase -= 1.0f; begins = 1.0f - a.phase / std::max (1.0e-6f, advance); }
+        if (begins >= 0.0f)
+        {
+            const float when = std::clamp (begins, 0.0f, 1.0f);
             sing (0, when);
             if (notes > 1) { a.note = 0; a.noteIn = a.song.beat * a.song.notes[0].gap - (1.0f - when) * tickSeconds; }
-            if (kin > 0) a.courtship += 0.2f * a.clarity;
+            else if (paired) ended (0.25f);
+            if (kin > 0) a.courtship += (paired ? 0.35f : 0.2f) * a.clarity;
             // It picks up what the nearest of its kind sings.
-            if (const int teacher = a.closest[Agent::kin]; notes > 1 && teacher >= 0 && agents[(size_t) teacher].alive && rng.next() < 0.4f)
+            if (const int teacher = a.mate >= 0 ? a.mate : a.closest[Agent::kin]; notes > 1 && teacher >= 0 && agents[(size_t) teacher].alive && rng.next() < 0.4f)
                 learn (a.song, agents[(size_t) teacher].song, 0.5f);
         }
         a.phase = std::max (0.0f, a.phase);
 
+        // ---- Singing as one, and humming in a cocoon: hunters hear that too. ----
+        const float firm = a.flock < 0 ? 0.0f : std::min (1.0f, 2.0f * p.fuse) * std::min (1.0f, (float) (a.flockSize - 3) / 4.0f);
+        a.fused += (firm - a.fused) * tickSeconds / 1.2f;
+        a.noise = std::max (a.noise, a.stage == Agent::cocoon ? 0.06f : 0.15f * a.fused);
+
         // ---- Ageing, death and birth ----
         a.age += tickSeconds;
-        a.health -= tickSeconds * p.hunger * (0.7f + 0.5f * a.dna[Agent::speed] + 0.25f * std::min (1.0f, p.throat) * std::max (0.0f, (a.dna[Agent::throat] - 0.25f) / 0.75f));
+        a.health -= tickSeconds * p.hunger * (a.stage == Agent::cocoon ? 0.15f : 1.0f) * (0.7f + 0.5f * a.dna[Agent::speed] + 0.25f * std::min (1.0f, p.throat) * std::max (0.0f, (a.dna[Agent::throat] - 0.25f) / 0.75f));
         if (a.health <= 0)            { a.alive = false; a.fate = Agent::starved; ++counters.starved; }
         else if (a.age > a.lifespan)  { a.alive = false; a.fate = Agent::oldAge; ++counters.oldAge; }
-        else if (a.age > adultAge && a.health > fullHealth && rng.next() < 0.25f * tickSeconds * (1.0f - 0.7f * p.niche * (1.0f - a.clarity)) * (1.0f - p.huntByEar + p.huntByEar * std::min (1.0f, 1.5f * a.courtship))) birth (a.species, &a, 0.2f - 0.18f * p.diet);
+        else if (const float drawn = a.mate >= 0 ? 1.0f + 0.5f * p.duets : 1.0f - 0.5f * p.duets; a.stage == Agent::adult && a.age > adultAge && a.health > fullHealth && rng.next() < 0.25f * drawn * tickSeconds * (1.0f - 0.7f * p.niche * (1.0f - a.clarity)) * (1.0f - p.huntByEar + p.huntByEar * std::min (1.0f, 1.5f * a.courtship))) birth (a.species, &a, 0.2f - 0.18f * p.diet, a.mate >= 0 ? &agents[(size_t) a.mate] : nullptr);
     }
 
     std::array<int, SoundSet::maxLive> liveSince {};

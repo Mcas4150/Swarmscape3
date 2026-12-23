@@ -34,6 +34,7 @@ Swarmscape.app/Contents/MacOS/Swarmscape --snapshot /tmp/shot.png [folder of sou
 - Every sound the app makes gets a `uid` from `Habitat::remember`; the engine reports the parent in `Relic::parent`. A sound without one breaks the Lineage tab.
 - Don't tie a way of processing sound to a species: species are tied to ranges, so it would fix each range's sound. Use genes.
 - The ring of speakers is an extra output. Nothing the agents hear may depend on it (`ring_test` checks that worlds are identical).
+- `Agent::mate` and `Agent::flock` are places in the world and can be reused by someone else: check `isMate` before trusting `mate`.
 - `World::live` is for agents, `World::play` for the person who joined (`Agent::you`). You are never saved, never breed, and don't count when deciding whether a
   species is extinct.
 - Audio thread: no locks, files, allocation or printing. Threads talk through `Latest<Picture>`, `offer()` and `waitingRelic()` only.

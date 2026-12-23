@@ -105,6 +105,7 @@ struct Preset
             o->setProperty ("courtship", a.courtship);
             o->setProperty ("heardAt", juce::Array<juce::var> { a.heardAt.x, a.heardAt.y, a.heardAt.z });
             o->setProperty ("trail", a.trail);
+            o->setProperty ("company", juce::Array<juce::var> { a.mate, a.mateId, a.otherParent, a.leads ? 1 : 0, a.cue, a.widowed, a.gap, a.grown ? 1 : 0, a.flock, a.flockSize, a.fused, a.lag });
             o->setProperty ("food", world.foodTarget[(size_t) i]);
             agents.add (juce::var (o));
         }
@@ -255,6 +256,21 @@ struct Preset
                 read (o["heardAt"], v);
                 a.heardAt = swarmscape::Vec3 { v[0], v[1], v[2] }.limited (1.2f);
                 a.trail = number (o, "trail", 0, 0, 2.5f);
+                // From before there were pairs, cocoons and fused flocks: alone and grown.
+                std::array<float, 12> c12 { -1, 0, 0, 0, -1, 0, 0, 1, -1, 0, 0, 0 };
+                read (o["company"], c12);
+                a.mate = juce::jlimit (-1, (int) swarmscape::World::numAgents - 1, (int) c12[0]);
+                a.mateId = (int) c12[1];
+                a.otherParent = (int) c12[2];
+                a.leads = c12[3] > 0.5f;
+                a.cue = juce::jlimit (-1.0f, 60.0f, c12[4]);
+                a.widowed = juce::jlimit (0.0f, 25.0f, c12[5]);
+                a.gap = juce::jlimit (0.0f, 20.0f, c12[6]);
+                a.grown = c12[7] > 0.5f;
+                a.flock = juce::jlimit (-1, (int) swarmscape::World::numAgents - 1, (int) c12[8]);
+                a.flockSize = juce::jlimit (0, (int) swarmscape::World::perSpecies, (int) c12[9]);
+                a.fused = juce::jlimit (0.0f, 1.0f, c12[10]);
+                a.lag = juce::jlimit (-0.2f, 0.2f, c12[11]);
                 p.world.foodTarget[(size_t) slot] = juce::jmax (-1, (int) o.getProperty ("food", -1));
             }
         return p;

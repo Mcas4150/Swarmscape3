@@ -43,6 +43,7 @@ inline const std::array<Info, Agent::numGenes>& info()
         { "Pulse", "How fast its throat beats, from 6 to 192 times a second." },
         { "Tension", "Loose: rich, beating in loudness, like a frog. Tight: pure, beating and gliding in pitch, like a bird." },
         { "Second", "A second voice in the same throat, as birds have. Further up: louder and higher. Below a quarter: none." },
+        { "Youth", "How long it stays a larva and a cocoon, with Stages up: from 12 to 34 days in all." },
     } };
     return all;
 }
@@ -139,8 +140,9 @@ public:
         bar (g, bars, "Age", a.age / a.lifespan, colour);
 
         // ---- Song ----
-        const int neighbour = a.closest[Agent::kin];
-        title (g, r, "SONG", picture.alive (neighbour) ? "white outline: " + picture.nameOf (neighbour) + ", " + juce::String (juce::roundToInt (100.0f * juce::jlimit (0.0f, 1.0f, 1.0f - a.song.distanceTo (picture.world.agents[(size_t) neighbour].song)))) + "% alike"
+        const bool duet = picture.alive (a.mate);
+        const int neighbour = duet ? a.mate : a.closest[Agent::kin];
+        title (g, r, "SONG", a.widowed > 0 ? "leaving room for " + look::name (a.species, a.mateId) + ", who died" : duet ? "in turns with " + picture.nameOf (a.mate) + " (white), " + juce::String (juce::roundToInt (100.0f * juce::jlimit (0.0f, 1.0f, 1.0f - a.song.distanceTo (picture.world.agents[(size_t) a.mate].song)))) + "% alike" : picture.alive (neighbour) ? "white outline: " + picture.nameOf (neighbour) + ", " + juce::String (juce::roundToInt (100.0f * juce::jlimit (0.0f, 1.0f, 1.0f - a.song.distanceTo (picture.world.agents[(size_t) neighbour].song)))) + "% alike"
                                                        : juce::String ("no kin nearby to learn from"));
         const auto staff = r.removeFromTop (44);
         g.setColour (look::raised.withAlpha (0.7f));
@@ -173,7 +175,7 @@ public:
 
         // ---- Life ----
         title (g, r, "LIFE", {});
-        if (! a.you) fact (g, r, "Line", (a.parent > 0 ? "child of " + look::name (a.species, a.parent) + ", generation " + juce::String (a.generation + 1) : juce::String ("first of its line")));
+        if (! a.you) fact (g, r, "Line", (a.parent > 0 ? "child of " + look::name (a.species, a.parent) + (a.otherParent > 0 ? " and " + look::name (a.species, a.otherParent) : juce::String()) + ", generation " + juce::String (a.generation + 1) : juce::String ("first of its line")));
         fact (g, r, "So far", juce::String (a.meals) + " meals, " + juce::String (a.kills) + " kills" + (a.you ? juce::String() : ", " + juce::String (a.children) + (a.children == 1 ? " child" : " children")));
         if (a.you) return; // your genes are your own business
 
@@ -211,6 +213,9 @@ private:
         const auto near = [&] (Agent::Relation r) { return picture.alive (a.closest[(size_t) r]) ? picture.nameOf (a.closest[(size_t) r]) : juce::String ("another"); };
         const int food = picture.world.foodTarget[(size_t) chosen];
         juce::String s;
+        if (a.stage == Agent::cocoon) return "In its cocoon, " + juce::String (juce::roundToInt (100 * a.within)) + "% through: humming one frozen moment while its voice dissolves into its last meal.";
+        if (a.stage == Agent::larva) s << "Larva, " << juce::roundToInt (100 * a.within) << "% through: only clicks yet. ";
+        if (a.fused > 0.3f && a.flock >= 0) s << "Fused with " << a.flockSize - 1 << " others at " << juce::roundToInt (picture.flockHz[(size_t) a.flock]) << " Hz. ";
         if (picture.alive (a.feedingOn)) s << "Feeding on the voice of " << picture.nameOf (a.feedingOn) << ".";
         else if (a.you)
         {

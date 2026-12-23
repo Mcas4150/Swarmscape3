@@ -88,6 +88,15 @@ public:
         if (sinceRelic < 1.0e9f) sinceRelic += 1.0f;
         chorus.fill (0.0f);
         for (size_t i = 0; i < voices.size(); ++i) heard[i] = voices[i].out; // so every agent hears the same previous sample
+        for (int k = 0; k < numFlocks; ++k)
+        {
+            const auto f = (size_t) flocks[(size_t) k];
+            float step = flockStep[f];
+            if (const auto& v = voices[f]; p.neighbourToOnsets > 0.0f && v.link >= 0) step *= power2 (std::clamp (p.neighbourToOnsets * v.feelsOnsets * v.linkDepth * heard[(size_t) v.link], -2.0f, 2.0f));
+            flockNow[f] = step;
+            flockPhase[f] += step;
+            flockPhase[f] -= std::floor (flockPhase[f]);
+        }
         for (int i = 0; i < World::numAgents; ++i) render (i, p, l, r);
         float aroundL, aroundR;
         place.process (farL, farR, aroundL, aroundR);
@@ -101,6 +110,7 @@ public:
         for (int i = 0; i < p.ring; ++i) round[(size_t) i] = std::tanh (level * (round[(size_t) i] + place.speaker (i, p.ring)));
     }
 
+    float flockHz (int flock) const { return flock < 0 ? 0.0f : flockStep[(size_t) flock] * sampleRate; } // the pitch a fused flock sings
     const Ring::Gains& speakers() const { return round; } // the latest sample for each speaker of the ring
 
     void restart (uint32_t seed)
@@ -174,6 +184,8 @@ private:
         int64_t recorded = 0;                  // samples written to its memory since birth
         float shown = 1;                       // 0 while another agent is heard alone
         int ringing = -1, idle = 0;            // samples the body may still ring; ticks since it last looked after itself
+        float fused = 0, lag = 0, lastPulse = 0; // singing with its flock
+        int flock = -1;
         float dull = 0, air = 1, farness = 0.3f;
         float octave = 9;                      // log2 of the frequency its own sound is heard at, before tuning
 
@@ -206,6 +218,48 @@ private:
                     break;
                 }
         for (int i = 0; i < World::numAgents; ++i) follow (i, p, samplesPerTick, late);
+        tuneFlocks (p, samplesPerTick);
+    }
+
+    // Each fused flock has one pulse, and its rate is a pitch: low, middle or high like its species, lower for a bigger flock, and it sings the leader's melody.
+    void tuneFlocks (const WorldEngineParams& p, float samplesPerTick)
+    {
+        if (p.world.fuse <= 0.0f && numFlocks == 0) return;
+        numFlocks = 0;
+        std::array<bool, World::numAgents> kept {};
+        const float glide = 1.0f - std::exp (-samplesPerTick / (0.04f * sampleRate));
+        for (int i = 0; i < World::numAgents; ++i)
+        {
+            const auto& a = world.agents[(size_t) i];
+            auto& v = voices[(size_t) i];
+            const int flock = a.alive ? a.flock : -1;
+            if (flock != v.flock)
+            {
+                if (flock >= 0)
+                {
+                    // Whoever joins keeps singing: a new flock starts where the old one's pulse was.
+                    if (flock == i && v.flock >= 0) { flockPhase[(size_t) i] = flockPhase[(size_t) v.flock]; flockStep[(size_t) i] = flockStep[(size_t) v.flock]; }
+                    else if (flock == i) flockStep[(size_t) i] = 0;
+                    v.flock = flock;
+                    v.lastPulse = 1; // it comes in at the next beat
+                }
+                else if (a.fused < 0.02f || ! a.alive) v.flock = -1; // until it has let go it keeps the beat it had
+            }
+            if (v.flock >= 0) kept[(size_t) v.flock] = true;
+        }
+        for (int i = 0; i < World::numAgents; ++i)
+        {
+            if (! kept[(size_t) i]) { flockStep[(size_t) i] = 0; continue; }
+            const auto& leader = world.agents[(size_t) i];
+            const int species = i / World::perSpecies;
+            const float low = species == 0 ? 45.0f : species == 1 ? 90.0f : 180.0f, niche = std::log2 (bank.niche[(size_t) species] / low);
+            const float octave = std::log2 (low) + niche - std::floor (niche) + 0.5f * leader.tune - 0.4f * std::min (1.0f, (float) leader.flockSize / 32.0f)
+                               + (voices[(size_t) i].envelope > 0.02f ? std::min (1.0f, p.world.song) * voices[(size_t) i].note.pitch : 0.0f);
+            const float wanted = std::exp2 (octave) / sampleRate;
+            auto& step = flockStep[(size_t) i];
+            step = step <= 0.0f ? wanted : step + glide * (wanted - step);
+            flocks[(size_t) numFlocks++] = i;
+        }
     }
 
     void render (int index, const WorldEngineParams& p, float& l, float& r)
@@ -226,33 +280,50 @@ private:
             {
                 v.envelope = v.nextNote.loud;
                 v.note = v.nextNote;
-                v.grains.align (v.callIn, baseOnsets);
+                if (rng.next() >= v.fused) v.grains.align (v.callIn, baseOnsets); // one that has fused stays on the common pulse
                 if (v.wantThroat > 0.0f) v.throat.begin (v.callIn, world.sounds[rng.next() < a.digestion ? a.meal : a.sound].gesture, a.sung == 0);
                 v.callIn = -1.0f;
             }
             else v.callIn -= 1.0f;
         }
 
-        const bool calling = v.alive && v.envelope > 0.003f;
+        if (v.alive && a.stage == Agent::cocoon) { v.envelope += 0.0002f * (0.26f - v.envelope); v.note = {}; } // one long breath
+        if (v.flock >= 0 || v.fused > 0.0001f) v.fused += 0.0003f * ((v.alive && v.flock >= 0 ? a.fused : 0.0f) - v.fused);
+        else v.fused = 0;
+        const bool together = v.flock >= 0 && v.fused > 0.01f && v.alive;
+        const bool calling = v.alive && (v.envelope > 0.003f || together);
         const bool sounding = calling || v.grains.sounding() || (v.throatShare > 0.003f && v.throat.sounding());
         if (sounding) v.ringing = (int) (0.25f * sampleRate);
         else if (--v.ringing <= 0) { if (v.ringing == 0) { v.body.rest(); v.ground.rest(); } v.ringing = -1; v.out = 0; return; } // the body has rung out
-        v.envelope *= v.decay;
+        if (a.stage != Agent::cocoon || ! v.alive) v.envelope *= v.decay;
 
         const float m = v.link >= 0 ? v.linkDepth * heard[(size_t) v.link] : 0.0f;
         v.throatShare += 0.0005f * (v.wantThroat - v.throatShare);
-        const float onsets = calling && v.throatShare < 0.98f ? std::min (baseOnsets * power2 (p.neighbourToOnsets * v.feelsOnsets * m), maxGrainHz / sampleRate) : 0.0f;
+        const bool frozen = a.stage == Agent::cocoon;
+        const float onsets = calling && frozen ? 3.0f / frozenLength (p) : calling && v.envelope > 0.003f && v.throatShare < 0.98f ? (1.0f - v.fused) * std::min (baseOnsets * power2 (p.neighbourToOnsets * v.feelsOnsets * m), maxGrainHz / sampleRate) : 0.0f;
         const GrainModulation mod { power2 (p.neighbourToPitch * v.feelsPitch * m),
                                     p.neighbourToPosition * v.feelsPosition * 0.001f * SoundBank::sampleRate * m };
 
-        float s = v.grains.process (onsets, std::min (1.0f, p.irregular + 0.7f * a.sky.wind), mod, rng, [&] { return makeGrain (a, v, p, onsets); });
+        // The common pulse, a little early or late by where it is in the flock: fractions of a sample that move as the flock does. The nearer to
+        // fully fused, the more of its grains fall on it.
+        if (together)
+        {
+            v.lag += 0.0004f * (a.lag - v.lag);
+            float pulse = flockPhase[(size_t) v.flock] - v.lag;
+            pulse -= std::floor (pulse);
+            const float step = std::max (1.0e-6f, flockNow[(size_t) v.flock]);
+            if (pulse < v.lastPulse - 0.5f && rng.next() < v.fused) v.grains.start (makeFused (a, v, p, step), std::min (1.0f, pulse / step), mod.speed);
+            v.lastPulse = pulse;
+        }
+
+        float s = v.grains.process (onsets, std::min (1.0f, frozen ? 0.5f : p.irregular + 0.7f * a.sky.wind), mod, rng, [&] { return makeGrain (a, v, p, onsets); });
         if (v.throatShare > 0.003f)
         {
             // It sings where its grains would, bends as they do, and feels the others as they do.
             const float at = v.octave + a.tune + v.note.pitch + v.note.bend * (1.0f - std::min (1.0f, v.envelope / v.note.loud)) - 0.4f * a.sky.cold;
             const float made = v.throat.next (power2 (at) / sampleRate * mod.speed, calling ? v.envelope : 0.0f, v.gestureStep, mod.offset,
                                               p.neighbourToOnsets > 0.0f ? power2 (p.neighbourToOnsets * v.feelsOnsets * m) : 1.0f, std::min (1.0f, p.irregular + 0.7f * a.sky.wind), rng);
-            s += v.throatShare * (made - s);
+            s += v.throatShare * (1.0f - 0.8f * v.fused) * (made - s);
         }
         s *= std::max (0.0f, 1.0f + 2.0f * p.neighbourToLevel * v.feelsLevel * m);
         if (p.body > 0.0f) s = v.body.sing (s, p.body, sounding);
@@ -394,6 +465,21 @@ private:
         return step.value;
     }
 
+    // In a cocoon time stands still: long overlapping grains of one and the same moment.
+    float frozenLength (const WorldEngineParams& p) const { return 0.4f * sampleRate / std::max (1.0f, 0.25f * p.timeSpeed); }
+
+    // One period or two of the same place in its sound, so that the pulse becomes a tone and the sound its colour.
+    GrainStart makeFused (const Agent& a, Voice& v, const WorldEngineParams& p, float step)
+    {
+        auto g = makeGrain (a, v, p, step);
+        const float size = (float) g.unit->samples.size();
+        g.length = std::max (GrainVoice::minLength, std::min (1.7f / step, 0.9f * size / g.step));
+        g.first = std::clamp (0.85f * std::min (1.0f, a.age / a.lifespan) * size, 1.0f, std::max (1.0f, size - g.length * g.step - 3.0f));
+        // Together they add up more than strangers would: about as loud as before.
+        g.amp = std::max (v.envelope, 0.4f * v.fused) / std::pow ((float) std::max (1, a.flockSize), 0.35f * v.fused);
+        return g;
+    }
+
     GrainStart makeGrain (const Agent& a, Voice& v, const WorldEngineParams& p, float onsets)
     {
         // The meal is heard in proportion to how far it is digested.
@@ -408,9 +494,12 @@ private:
         g.step = stepFor (a, v, meal) * power2 (a.tune + v.note.pitch + v.note.bend * (1.0f - std::min (1.0f, v.envelope / v.note.loud))
                                                          - 0.4f * a.sky.cold + 0.35f * a.sky.wind * (rng.next() - 0.5f)); // cold lowers a voice, wind blows it about
         g.length = p.grainMs * 0.001f * sampleRate * power2 (a.dna[Agent::grainSize] - vigour);
+        if (a.stage == Agent::larva) g.length *= 0.08f; // clicks
+        if (a.stage == Agent::cocoon) g.length = frozenLength (p);
         g.length = std::min ({ g.length, overlap / std::max (1.0e-6f, onsets), 0.9f * size / g.step });
         g.length = std::max (g.length, GrainVoice::minLength);
-        const float along = 0.85f * std::min (1.0f, a.age / a.lifespan) + (0.12f * (1.3f - vigour) + 0.3f * a.sky.wind) * rng.next();
+        const float along = a.stage == Agent::cocoon ? 0.15f + 0.6f * std::fmod (0.618f * (float) a.id, 1.0f) + 0.01f * rng.next()
+                          : 0.85f * std::min (1.0f, a.age / a.lifespan) + (0.12f * (1.3f - vigour) + 0.3f * a.sky.wind) * rng.next();
         g.first = std::clamp (along * size, 1.0f, std::max (1.0f, size - g.length * g.step - 3.0f));
         g.peak = p.shape;
         g.amp = v.envelope / std::sqrt (std::max (1.0f, onsets * g.length)); // overlap must not add loudness
@@ -441,7 +530,7 @@ private:
             v.body.grow (bodyHz (bank.niche[(size_t) a.species], size), shape, ring, sampleRate);
         }
 
-        v.wantThroat = Throat::share (a.dna[Agent::throat], p.world.throat);
+        v.wantThroat = a.stage == Agent::adult ? Throat::share (a.dna[Agent::throat], p.world.throat) : 0.0f; // it grows in the cocoon
         if (v.wantThroat > 0.0f)
         {
             v.throat.shape (a.dna[Agent::pulse], a.dna[Agent::tension], a.dna[Agent::second], sampleRate);
@@ -535,7 +624,7 @@ private:
             const float melody = std::min (1.0f, p.world.song);
             const auto& n = a.song.notes[(size_t) a.sung];
             v.nextNote = { 1.0f, melody * n.pitch, melody * n.bend, 1.0f + melody * (n.length - 1.0f), 1.0f + melody * (n.loud - 1.0f) };
-            const float seconds = v.nextNote.length * (0.10f + 0.35f * (1.0f - a.crowd)) / std::max (1.0f, p.timeSpeed);
+            const float seconds = (a.stage == Agent::larva ? 0.3f : 1.0f) * v.nextNote.length * (0.10f + 0.35f * (1.0f - a.crowd)) / std::max (1.0f, p.timeSpeed);
             v.decay = std::exp (-1.0f / (std::max (0.0005f, seconds) * sampleRate));
             v.callIn = callIn;
         }
@@ -549,6 +638,9 @@ private:
     YourVoice yours;
     float yourSample = 0, hearYou = 0;
     Ring::Gains round {};
+    std::array<float, World::numAgents> flockPhase {}, flockStep {}, flockNow {}; // by the lowest place in each flock
+    std::array<int, World::numAgents> flocks {};
+    int numFlocks = 0;
     float farL = 0, farR = 0, everyone = 0, sinceRelic = 0;
     std::vector<float> memory = std::vector<float> ((size_t) World::numAgents * (size_t) memorySize);
     Relic relic = [] { Relic r; r.samples.resize ((size_t) memorySize); return r; }();

@@ -6,7 +6,8 @@
 11. [Weather](#11-weather) · 12. [The microphone](#12-the-microphone) · 13. [Every knob](#13-every-knob) · 14. [The window](#14-the-window) ·
 15. [Patches, moments, files](#15-patches-moments-files) · 16. [Threads](#16-threads) · 17. [Tests](#17-tests) · 18. [Limits](#18-known-limits) · 19. [Ideas](#19-ideas-not-built) ·
 20. [The ground remembers](#20-the-ground-remembers) · 21. [You as a creature](#21-you-as-a-creature) ·
-22. [Lineage](#22-lineage) · 23. [Stomachs](#23-stomachs) · 24. [Throats](#24-throats) · 25. [Speakers](#25-speakers)
+22. [Lineage](#22-lineage) · 23. [Stomachs](#23-stomachs) · 24. [Throats](#24-throats) · 25. [Speakers](#25-speakers) ·
+26. [Duets](#26-duets) · 27. [Fused flocks](#27-fused-flocks) · 28. [Growing up](#28-growing-up)
 
 ## 1. In one minute
 
@@ -62,7 +63,7 @@ When a group is full, the oldest sound nobody is singing or digesting makes room
 Up to 48 per species. State: position, velocity, health (100 is full, up to 130), age and lifespan (90–240 days), a song, a **sound** it sings, a
 **meal** it is digesting and how far, its **tune** (octaves it has moved to be heard), and a family record: number, parent, generation, children, meals, kills.
 
-**32 genes**, each 0 to 1. A child's are its parent's ± 0.1.
+**33 genes**, each 0 to 1. A child's are its parent's ± 0.1.
 
 | Gene | Effect |
 |---|---|
@@ -80,6 +81,7 @@ Up to 48 per species. State: position, velocity, health (100 is full, up to 130)
 | **Ear width** | narrow: more from what fits. Wide: more voices fit |
 | **Stretch, Fold, Shatter** | what it does to what it bites off (section 23) |
 | **Throat, Pulse, Tension, Second** | the voice it makes itself (section 24) |
+| **Youth** | how long it stays a larva and a cocoon (section 28) |
 
 The first agents of a line have random genes, except that the ear starts near where the prey's family sings.
 
@@ -189,6 +191,8 @@ a moment (`fromRoom`). A **recording** you make does contain them, as agents sin
 | Sync | how strongly kin pull their calls together |
 | Digestion | how much of a voice one meal replaces |
 | Transform | how strongly stomachs change it: section 23 |
+| Stages | how long the young take to grow up: section 28 |
+| Duets | pairs that sing in turns: section 26 |
 | Taste | how much picky agents gain by eating what they like on the map |
 | Hunt by ear | from seeing prey to hearing it |
 | Diet | from eating recordings (0) to living on each other's voices (1) |
@@ -200,6 +204,7 @@ a moment (`fromRoom`). A **recording** you make does contain them, as agents sin
 | Size, Rate, Irregular, Shape | grains: ms, per second, steady to random, percussive to reversed |
 | Level | output only |
 | Song, Body | phrases; resonances |
+| Fuse | flocks that sing as one tone: section 27 |
 | Throat | how much agents sing with throats of their own: section 24 |
 | listening to; > Pitch, > Position, > Onsets, > Level | who modulates whom, and how deeply |
 | Genes | from everyone feeling the modulation alike to each as its genes say |
@@ -211,7 +216,7 @@ Double-click a knob to put it back.
 
 - **The world.** Soft glows are families of sounds, dots the recordings (bright when they can be eaten). An agent's outline is its species, its middle the family of
   its voice, blending as it digests. Rings are calls; thin white lines show who modulates whom; **a line with dots running along it is one agent
-  feeding on another's voice**, in the eater's colour. Coloured patches with a name are weather. The wide
+  feeding on another's voice**, in the eater's colour. A curved thread joins a pair. A shared glow with a pitch is a fused flock. Small ones are larvae, closed ovals cocoons. Coloured patches with a name are weather. The wide
   soft glow is what the ground remembers: red low, green middle, blue high. Hover over it for the frequencies. You have a white outline.
 - **Spectrum.** Each species' sound in its colour, with the agents beside it at the pitch where they sing.
 - **Agent.** Click an agent. What it is doing and why; its song beside its nearest kin's; what it sings, digests and was born with; where it eats and where it
@@ -223,7 +228,7 @@ Double-click a knob to put it back.
 ## 15. Patches, moments, files
 
 - A **patch** is the knobs, without Level, Your ear and Hear you, which belong to you and your room. It loads into the living world and can glide there over 0, 2, 8 or 30 s; a knob you hold leaves the
-  glide. `*` means changed. Twelve starters are built in. They were chosen by reasoning, not by ear. Yours are in `~/Music/Swarmscape/Patches/*.swarmpatch`.
+  glide. `*` means changed. Fifteen starters are built in. They were chosen by reasoning, not by ear. Yours are in `~/Music/Swarmscape/Patches/*.swarmpatch`.
 - A **moment** is the knobs and the exact world: agents (not you), genes, songs, weather, the ground, random state, the folder of sounds, and the audio of remains and mouthfuls in use.
   `~/Music/Swarmscape/*.swarmscape`, usually a few MB. If the folder of sounds has changed, you get the knobs and a new world. Old
   `.auspex` moments open too; knobs they don't know are set so that they sound as they did.
@@ -257,6 +262,7 @@ All are readable JSON, except the audio inside.
 | stomach | stretching, folding, shattering, and that voices thin out less with them |
 | throat | pulses, purity, exact starts, borrowed rhythm, CPU, and six worlds with and without |
 | ring | four and eight speakers: placing, loudness, no jumps, the same world as in stereo, CPU |
+| company | pairs taking turns, children of two, fused tones, larvae and cocoons, replay |
 | life | weather, remains, **feeding on voices**, solo, family records, replay |
 
 `Swarmscape --snapshot file.png [folder]` checks the app itself: patches, moments, recording, the microphone path, and a picture of each tab.
@@ -387,3 +393,44 @@ a front pair and no centre speaker.
 - **Recordings** have one channel per speaker, numbered like the outputs, **even if the device has only two**. The layout can't change while recording.
 - In Lineage, single pieces play from the front pair.
 - The layout belongs to your room: it is remembered by the app and not stored in patches or moments.
+
+## 26. Duets
+
+`core/agents/World.h`
+
+Two grown agents of a kind that are near each other pair up: sooner with *Duets* up, and the more alike their songs are.
+
+- **In turns.** One leads. When its phrase ends the other answers, one beat later; after the answer comes a pause, and the leader begins again. The moment is exact to
+  a fraction of a sample, like any call. *Sync* doesn't pull on pairs. With *Give way* up, a busy band can still hold a phrase back.
+- They learn from each other instead of from the nearest neighbour, and keep some distance: near enough to answer, far enough to be two voices.
+- **Children** get each block of genes (movement, voice, listening, taste, body, ear, stomach, throat, youth) whole from one parent or the other, then small
+  changes. Their song is one parent's with every second note from the other. The mate pays part of the energy.
+- Pairs have young more readily and singles less, as far as the knob is up.
+- **When one dies**, the other goes on singing for 25 days and leaves a gap as long as the last answer it heard.
+- You can't be anyone's mate.
+
+## 27. Fused flocks
+
+`World::gather`; `tuneFlocks`, `makeFused` in `core/WorldEngine.h`
+
+Grown agents of a kind who stand close together, directly or through others, are a flock. From four on they begin to fuse, fully at seven if *Fuse* is at 0.5 or more.
+*Fuse* also sets how close is close.
+
+- **One pulse.** The flock has one clock. The more it has fused, the more of its members' grains fall on that clock and the fewer on their own. A steady pulse is heard as
+  a **pitch**: from 45, 90 or 180 Hz up to an octave higher for the low, middle and high species, lower for a big flock, and up or down with where the leader has moved to be heard. While the leader (the lowest place in the flock) calls, it follows the leader's melody.
+- **The sound is the colour.** Each grain is under two periods long and always reads the same place in its singer's sound, so the pulse gives the pitch and the sounds the vowel.
+- **The shape is the colour too.** Each member comes up to a fifth of a period early or late, by where it stands from the middle. The delays are fractions of a sample and glide as
+  it moves, so a flock that turns or stretches sweeps its own spectrum, and its loudness too.
+- It holds the tone between calls, more softly, and swells when members call. Throats step back. Hunters hear it.
+- *> Onsets* pushes the common pulse through the leader, at audio rate.
+- When it scatters, the grains fall back to their own time over a day or so.
+- In test worlds at the starting setting, about one agent in seven was fused on average, and up to one in three in some worlds.
+
+## 28. Growing up
+
+With *Stages* up, whoever is born goes through three lives. At 1 a larva takes 8 to 24 days and a cocoon 4 to 10, by its *Youth* gene; at lower settings less.
+Newcomers (a new world, or a species that returns) arrive grown.
+
+- **Larva**: only clicks, one at a time, made of grains a twelfth as long. Slower, quieter, no throat, no young.
+- **Cocoon**: keeps still, eats nothing, needs little. It hums one frozen moment of its sound, in long overlapping grains, which dissolves into what it last ate.
+- **Adult**: comes out with that voice, a throat if it has one, and calls at once.

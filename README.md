@@ -40,4 +40,4 @@ JUCE is taken from `~/Downloads/Software/JUCE`; pass `-DJUCE_DIR=...` to use ano
 
 - `core/`: the ecosystem, in plain C++ without JUCE. `agents/` the rules of life and weather, `sound/` the sounds and voices, `WorldEngine.h` both together.
 - `app/`: the window (`Main.cpp`, `Views.h`, `Inspector.h`, `Look.h`), folders (`Habitat.h`), patches and moments, the microphone (`Gatherer.h`), recording.
-- `tests/`: eleven small programs. `app/MayLeonardMain.cpp` is the parked two-equation instrument.
+- `tests/`: twelve small programs. `app/MayLeonardMain.cpp` is the parked two-equation instrument.
